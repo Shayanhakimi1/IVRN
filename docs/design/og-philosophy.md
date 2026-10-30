@@ -1,0 +1,11 @@
+# Measured Stride
+
+A movement in which recovery is never declared but measured. The canvas is a field of observation: a deep, nocturnal navy plane, ruled by an almost invisible lattice of points like the gridded floor of a gait laboratory. Nothing on it is decoration. Every mark is a reading, and the composition is the record of many patient readings laid side by side until a direction becomes undeniable.
+
+Form arrives as repetition. A single motif is placed again and again, each time with a small, exact change of interval, so that the eye reads growth before it reads any shape. Spacing is the message: the distance between two marks carries more meaning than the marks themselves. This demands meticulously crafted intervals, computed rather than eyeballed, so that the progression feels inevitable, the product of painstaking calibration by someone who has measured a thousand of these sequences.
+
+Color is held to near-silence. One structural dark, one pale neutral for the lattice and the whispered labels, and a single green that is allowed to exist only where change is recorded. The green is never a field and never a fill; it is a trace, a thin line with small terminal points, the way an instrument draws on paper. Restraint is the craft here: the master-level execution lies in how little color is spent and how precisely it lands.
+
+Scale is quiet and deliberate. Large areas of darkness give the measured sequence room to be read as an event rather than a pattern. Typography behaves like a laboratory caption: one confident name, set heavy and close to its mark, and below it a line of thin text that sounds like a finding rather than a claim. Small clinical labels sit at the margins, aligned to the lattice, never competing with the trace.
+
+Composition follows the direction of reading. Time moves the way the language moves, so the record begins at one edge and gathers confidence toward the other, ending with open space rather than a conclusion. Every element respects generous margins; nothing touches an edge, nothing overlaps, and every alignment is the result of countless refinements. The finished artifact should feel like a single plate from an atlas of an imaginary discipline, the work of deep expertise, proving that something as fragile as healing can be studied, mapped and trusted.

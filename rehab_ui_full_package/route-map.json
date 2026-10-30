@@ -1,0 +1,218 @@
+[
+  {
+    "id": "login",
+    "route": "/login",
+    "title": "ورود کاربران",
+    "purpose": "فرم ورود امن، خطاهای اعتبارسنجی و حالت بارگذاری."
+  },
+  {
+    "id": "dashboard",
+    "route": "/app/dashboard",
+    "title": "داشبورد امروز",
+    "purpose": "آمار عملیاتی مجاز، جلسات امروز، ارزیابی‌های نیازمند پیگیری و میانبرها."
+  },
+  {
+    "id": "patients",
+    "route": "/app/patients",
+    "title": "فهرست بیماران",
+    "purpose": "جست‌وجو، فیلتر گونه/وضعیت/شعبه و جلوگیری از پرونده تکراری."
+  },
+  {
+    "id": "patientNew",
+    "route": "/app/patients/new",
+    "title": "ایجاد پرونده بیمار",
+    "purpose": "اطلاعات پایدار حیوان و صاحب/صاحبان، تفکیک تاریخ نامعلوم از تاریخ تخمینی."
+  },
+  {
+    "id": "patientEdit",
+    "route": "/app/patients/:patientId/edit",
+    "title": "ویرایش پرونده بیمار",
+    "purpose": "ویرایش داده‌های پایدار با مجوز؛ نگهداری سوابق درمانی و ممیزی."
+  },
+  {
+    "id": "patientDetail",
+    "route": "/app/patients/:patientId",
+    "title": "پرونده بیمار",
+    "purpose": "تب‌های خلاصه، دوره‌ها، ارزیابی‌ها، جلسات، فایل‌ها و تاریخچه."
+  },
+  {
+    "id": "episodes",
+    "route": "/app/episodes",
+    "title": "دوره‌های درمان",
+    "purpose": "فهرست دوره‌ها و وضعیت فعال/متوقف/ترخیص، مسیر اصلی و شعبه."
+  },
+  {
+    "id": "episodeNew",
+    "route": "/app/episodes/new?patientId=",
+    "title": "ایجاد دوره درمان",
+    "purpose": "تشخیص دامپزشک، تاریخ شروع، مسیر بالینی، محدودیت‌ها و هدف‌های قابل اندازه‌گیری."
+  },
+  {
+    "id": "episodeDetail",
+    "route": "/app/episodes/:episodeId",
+    "title": "جزئیات دوره درمان",
+    "purpose": "خلاصه دوره، تشخیص، هدف‌ها، مسیرهای ترکیبی، ارزیابی‌ها و جلسات مرتبط."
+  },
+  {
+    "id": "assessments",
+    "route": "/app/assessments",
+    "title": "فهرست ارزیابی‌ها",
+    "purpose": "فیلتر نوع/وضعیت/درمانگر/بازه زمانی و تفکیک پیش‌نویس از نهایی."
+  },
+  {
+    "id": "assessmentDetail",
+    "route": "/app/assessments/:assessmentId",
+    "title": "مشاهده ارزیابی",
+    "purpose": "نمای فقط‌خواندنی ارزیابی نهایی با نسخه فرم/مقیاس و گزینه ثبت اصلاحیه."
+  },
+  {
+    "id": "assessmentEditor",
+    "route": "/app/assessments/new?episodeId=",
+    "title": "ثبت ارزیابی",
+    "purpose": "فرم مشترک + مسیر نورولوژی/ارتوپدی/مدیریت وزن؛ ذخیره پیش‌نویس و نهایی‌سازی."
+  },
+  {
+    "id": "amendment",
+    "route": "/app/assessments/:assessmentId/amendments/new",
+    "title": "اصلاحیه ارزیابی",
+    "purpose": "دلیل اجباری، مقدار قبلی و جدید، ثبت کاربر/زمان و حفظ نسخه اصلی."
+  },
+  {
+    "id": "sessions",
+    "route": "/app/sessions",
+    "title": "جلسات درمان",
+    "purpose": "نمای روز/فهرست با وضعیت برنامه‌ریزی‌شده، انجام‌شده، لغوشده و عدم مراجعه."
+  },
+  {
+    "id": "sessionEditor",
+    "route": "/app/sessions/new?episodeId=",
+    "title": "ثبت جلسه درمان",
+    "purpose": "پیش از درمان، مدالیته‌ها و پارامترها، پاسخ/ایمنی، اندازه‌گیری منتخب و تمرین خانگی."
+  },
+  {
+    "id": "goals",
+    "route": "/app/goals",
+    "title": "اهداف درمان",
+    "purpose": "مقدار پایه و هدف، واحد، جهت بهبود، موعد و وضعیت تحقق برای هر دوره."
+  },
+  {
+    "id": "progress",
+    "route": "/app/progress",
+    "title": "روند پیشرفت",
+    "purpose": "سری زمانی مستقل برای هر معیار/واحد/اندام/روش با جدول مقادیر و خط هدف سازگار."
+  },
+  {
+    "id": "reports",
+    "route": "/app/reports",
+    "title": "گزارش‌ها",
+    "purpose": "خلاصه دوره، مقایسه پایه و جاری، گزارش عملیاتی و مدیریت وزن."
+  },
+  {
+    "id": "forms",
+    "route": "/app/form-templates",
+    "title": "فرم‌های بالینی",
+    "purpose": "فهرست فرم‌های مشترک و مسیرهای اختصاصی، وضعیت پیش‌نویس/منتشرشده/غیرفعال."
+  },
+  {
+    "id": "formVersions",
+    "route": "/app/form-templates/:templateId/versions",
+    "title": "نسخه‌های فرم",
+    "purpose": "فهرست نسخه‌ها، وضعیت انتشار و Snapshot قفل‌شده برای سوابق تاریخی."
+  },
+  {
+    "id": "formBuilder",
+    "route": "/app/form-templates/:templateId/versions/:versionId/edit",
+    "title": "فرم‌ساز",
+    "purpose": "ساختار فیلدها، واحد/گزینه، الزامی بودن، اعتبارسنجی و شرط نمایش؛ انتشار نسخه جدید."
+  },
+  {
+    "id": "modalities",
+    "route": "/app/clinical/modalities",
+    "title": "کاتالوگ مدالیته‌ها",
+    "purpose": "اولتراسوند، NMES/TENS، لیزر، تمرین درمانی، تردمیل زیر آب و موارد قابل پیکربندی."
+  },
+  {
+    "id": "modalityEdit",
+    "route": "/app/clinical/modalities/:modalityId/edit",
+    "title": "تعریف مدالیته",
+    "purpose": "تعریف پارامترهای دارای واحد و تفکیک مقدار تجویزشده از اجراشده."
+  },
+  {
+    "id": "measureCatalog",
+    "route": "/app/clinical/measures",
+    "title": "کاتالوگ معیارهای بالینی",
+    "purpose": "تعریف معیارهای قابل پایش و محدودیت استفاده از مقیاس‌ها."
+  },
+  {
+    "id": "measureEdit",
+    "route": "/app/clinical/measures/:measureId/edit",
+    "title": "تعریف معیار/مقیاس",
+    "purpose": "کد پایدار، عنوان فارسی، نوع داده، واحد، نسخه ابزار و جهت بهبود."
+  },
+  {
+    "id": "facilities",
+    "route": "/app/organization/facilities",
+    "title": "سازمان و شعبه‌ها",
+    "purpose": "فهرست شعب همان سازمان و وضعیت فعال بودن."
+  },
+  {
+    "id": "facilityEdit",
+    "route": "/app/organization/facilities/:facilityId/edit",
+    "title": "تنظیمات شعبه",
+    "purpose": "نام، کد یکتا در سازمان، منطقه زمانی و تنظیمات شعبه."
+  },
+  {
+    "id": "users",
+    "route": "/app/organization/users",
+    "title": "کاربران و عضویت‌ها",
+    "purpose": "کاربران سازمان، عضویت چندمرکزی، شعبه‌های مجاز و وضعیت."
+  },
+  {
+    "id": "userNew",
+    "route": "/app/organization/users/new",
+    "title": "ایجاد کاربر/عضویت",
+    "purpose": "دعوت یا اتصال کاربر موجود به سازمان با نقش و محدوده دسترسی."
+  },
+  {
+    "id": "userEdit",
+    "route": "/app/organization/memberships/:membershipId",
+    "title": "ویرایش عضویت",
+    "purpose": "نقش، شعبه‌های مجاز، مجوزهای مؤثر و غیرفعال‌سازی دسترسی."
+  },
+  {
+    "id": "permissions",
+    "route": "/app/organization/roles",
+    "title": "نقش‌ها و مجوزها",
+    "purpose": "نمایش مجوزهای قابل آزمون، نه صرفاً کنترل بر اساس نام نقش."
+  },
+  {
+    "id": "audit",
+    "route": "/app/audit",
+    "title": "ممیزی رویدادها",
+    "purpose": "جست‌وجوی رویداد حساس؛ بازیگر، عملیات، زمان، دلیل و نتیجه بدون افشای اسرار."
+  },
+  {
+    "id": "exports",
+    "route": "/app/exports",
+    "title": "خروجی‌گیری",
+    "purpose": "درخواست PDF/CSV/XLSX، محدوده، فیلتر، وضعیت ساخت و خروجی ناشناس پژوهشی."
+  },
+  {
+    "id": "settings",
+    "route": "/app/settings",
+    "title": "تنظیمات سازمان",
+    "purpose": "نام مرکز، timezone، پیش‌فرض‌های نمایش و تنظیمات محدود مجاز."
+  },
+  {
+    "id": "profile",
+    "route": "/app/profile",
+    "title": "حساب کاربری",
+    "purpose": "اطلاعات پروفایل، ترجیحات و مدیریت نشست‌های همان کاربر."
+  },
+  {
+    "id": "notifications",
+    "route": "/app/notifications",
+    "title": "اعلان‌ها",
+    "purpose": "اعلان‌های مجاز کاربر، وضعیت خوانده‌شدن و پیوند به زمینه مربوطه."
+  }
+]

@@ -1,0 +1,39 @@
+# --- Legacy files that contain database credentials (must never be committed) ---
+legacy/Web.config
+legacy/Dtstring.txt
+legacy/LaboratoryAdmin.aspx.vb
+
+# --- Secrets / environment ---
+.env
+.env.*
+!.env.example
+
+# --- Node / Next.js ---
+node_modules/
+.next/
+out/
+build/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# --- Uploaded files (stored privately, never in the repository) ---
+storage/
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# --- Old system pulled from the live server (may hold credentials): kept local only ---
+legacy/
+
+# --- Local assistant tooling ---
+.claude/
+claude/
+
+# --- Test output ---
+test-results/
+playwright-report/

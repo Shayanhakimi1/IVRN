@@ -1,0 +1,87 @@
+{
+  "product": "سامانه مدیریت فیزیوتراپی حیوانات خانگی",
+  "direction": "rtl",
+  "locale": "fa-IR",
+  "breakpoints": {
+    "mobile": "<= 640px",
+    "tablet": "641px–1024px",
+    "desktop": "> 1024px"
+  },
+  "colors": {
+    "navy-950": "#102236",
+    "navy-900": "#172b42",
+    "navy-800": "#223c55",
+    "primary": "#18a779",
+    "primary-dark": "#12845f",
+    "primary-soft": "#effaf5",
+    "background": "#f4f7fa",
+    "surface": "#ffffff",
+    "border": "#e7edf3",
+    "text-primary": "#1e2b3b",
+    "text-secondary": "#7d8b9e",
+    "danger": "#e45e63",
+    "warning": "#d99526",
+    "info": "#4b82c5",
+    "success": "#18a779"
+  },
+  "spacing_px": [
+    4,
+    8,
+    12,
+    16,
+    20,
+    24,
+    32,
+    40,
+    48,
+    64
+  ],
+  "radius_px": {
+    "small": 8,
+    "medium": 12,
+    "large": 16,
+    "pill": 999
+  },
+  "typography": {
+    "font_family": "Vazirmatn, IRANSans, system-ui, sans-serif",
+    "body_px": 14,
+    "small_px": 12,
+    "heading_px": [
+      18,
+      22,
+      28
+    ],
+    "line_height": 1.7
+  },
+  "layout": {
+    "sidebar_width_px": 252,
+    "topbar_height_px": 72,
+    "content_max_width_px": 1560,
+    "card_padding_px": 20,
+    "table_row_min_height_px": 52
+  },
+  "states": [
+    "default",
+    "hover",
+    "focus-visible",
+    "disabled",
+    "loading",
+    "empty",
+    "error",
+    "success",
+    "forbidden"
+  ],
+  "clinical_rules": {
+    "missing_values": [
+      "not_assessed",
+      "not_applicable",
+      "missing_data"
+    ],
+    "finalized_assessment": "immutable; correction only through reasoned amendment",
+    "modality_parameters": [
+      "prescribed",
+      "performed"
+    ],
+    "charts": "one metric/unit/scale/method series only; missing is not zero; target line only if compatible"
+  }
+}

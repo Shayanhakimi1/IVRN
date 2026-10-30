@@ -1,0 +1,33 @@
+import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
+import { Toaster } from "@/ui/toast";
+import "./globals.css";
+
+// Self-hosted (OFL) — no runtime dependency on external font CDNs.
+const vazirmatn = localFont({
+  src: "./fonts/Vazirmatn-Variable.woff2",
+  variable: "--font-vazirmatn",
+  weight: "100 900",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: { default: "پت فیزیو | مدیریت فیزیوتراپی حیوانات خانگی", template: "%s | پت فیزیو" },
+  description: "ثبت، ارزیابی و پایش فیزیوتراپی و توان‌بخشی حیوانات خانگی",
+  // Absolute URLs for the share image (opengraph-image.png next to this file).
+  metadataBase: new URL(process.env.APP_ORIGIN ?? "http://localhost:3000"),
+  openGraph: { type: "website", locale: "fa_IR", siteName: "پت فیزیو" },
+};
+
+export const viewport: Viewport = { width: "device-width", initialScale: 1 };
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html lang="fa" dir="rtl" className={`${vazirmatn.variable} h-full antialiased`}>
+      <body className="min-h-full bg-surface font-sans text-ink">
+        {children}
+        <Toaster />
+      </body>
+    </html>
+  );
+}

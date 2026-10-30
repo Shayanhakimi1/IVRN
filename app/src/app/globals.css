@@ -1,0 +1,645 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   Design tokens — rehab_ui_full_package (design-tokens.json, DESIGN_SYSTEM_FA.md)
+   Navy carries the structure, green only the primary action and real success.
+   #17A779 fails 4.5:1 with white text, so actions and green text use #12845F (package primary-dark)
+   and the bright green stays decorative (indicators, focus, dots).
+   ========================================================================== */
+@theme inline {
+  --font-sans: var(--font-vazirmatn), Tahoma, sans-serif;
+
+  --color-ink: #1b2d45;
+  --color-ink-soft: #3a4d66;
+  --color-ink-muted: #5f6f86;
+  --color-ink-faint: #68778c; /* still used for codes and phone numbers, so it must pass 4.5:1 */
+
+  --color-surface: #f2f6f9;
+  --color-surface-raised: #ffffff;
+  --color-surface-sunk: #eef2f6;
+  --color-line: #dbe3ec;
+  --color-line-soft: #e7edf3;
+  /* Form-control boundaries need 3:1 against white (WCAG 1.4.11); card borders do not. */
+  --color-line-control: #8696ab;
+
+  --color-navy-950: #0d203b;
+  --color-navy-900: #122744;
+  --color-navy-800: #1c395f;
+  --color-navy-300: #8199b6;
+  --color-navy-200: #bccadd;
+
+  --color-brand-50: #e8f7f1;
+  --color-brand-100: #d3f0e4;
+  --color-brand-200: #a8dfcb;
+  --color-brand-400: #34c99a;
+  --color-brand-500: #17a779;
+  --color-brand-600: #12845f;
+  --color-brand-700: #0e6c4e;
+  --color-brand-900: #08402d;
+
+  --color-amber-50: #fff4e2;
+  --color-amber-100: #fbe3bb;
+  --color-amber-400: #e4a146;
+  --color-amber-500: #d99526;
+  --color-amber-800: #8a5a10;
+
+  --color-info: #3463c4;
+  --color-info-50: #eef3ff;
+  --color-purple: #6d5cc0;
+  --color-purple-50: #f2efff;
+
+  --color-danger: #bf4652;
+  --color-danger-50: #fff0f1;
+  --color-success: #107a57;
+  --color-success-50: #e8f7f1;
+  --color-warning: #9a6212;
+  --color-warning-50: #fff4e2;
+
+  --ease-signature: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  /* iOS-like sheet curve (Ionic), for the mobile navigation drawer. */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --shadow-soft: 0 8px 24px rgb(22 42 70 / 0.045);
+  --shadow-lift: 0 2px 4px rgb(22 42 70 / 0.06), 0 18px 40px -16px rgb(18 39 68 / 0.28);
+}
+
+:root {
+  --dur-quick: 150ms;
+  --dur-standard: 240ms;
+  --dur-slow: 400ms;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  line-height: 1.8;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+::selection {
+  background: var(--color-brand-100);
+  color: var(--color-brand-900);
+}
+
+:focus-visible {
+  outline: 2.5px solid var(--color-brand-500);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Numbers, codes and ISO values stay left-to-right inside RTL text. */
+.ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+}
+
+/* Everything pressable says so (Tailwind v4 resets buttons to the default cursor). */
+button:not(:disabled),
+summary,
+select,
+[role="button"],
+label:has(> input[type="checkbox"]),
+label:has(> input[type="radio"]) {
+  cursor: pointer;
+}
+
+/* Data columns line up: dates, times, codes and counts use tabular figures. */
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Skip link for keyboard users. */
+.skip-link {
+  position: absolute;
+  inset-inline-start: 1rem;
+  top: -4rem;
+  z-index: 50;
+  border-radius: 10px;
+  background: var(--color-ink);
+  color: white;
+  padding: 0.5rem 1rem;
+  transition: top var(--dur-quick) var(--ease-signature);
+}
+.skip-link:focus {
+  top: 1rem;
+}
+
+/* ==========================================================================
+   Buttons — press feedback (scale .97), no animation on hover beyond color.
+   ========================================================================== */
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    border-radius: 10px;
+    padding: 0.5rem 1.15rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    white-space: nowrap;
+    /* On a narrow screen a long label wraps inside the button instead of pushing past the edge. */
+    max-width: 100%;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-quick) ease,
+      border-color var(--dur-quick) ease,
+      color var(--dur-quick) ease,
+      transform var(--dur-quick) var(--ease-signature);
+  }
+  @media (max-width: 639px) {
+    .btn {
+      white-space: normal;
+      text-align: center;
+      text-wrap: balance;
+    }
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .btn:disabled {
+    cursor: progress;
+    opacity: 0.7;
+  }
+  .btn-primary {
+    background: var(--color-brand-600);
+    color: white;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--color-brand-700);
+  }
+  .btn-secondary {
+    background: var(--color-surface-raised);
+    color: var(--color-ink-soft);
+    box-shadow: inset 0 0 0 1px var(--color-line);
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--color-surface-sunk);
+  }
+  .btn-danger {
+    background: var(--color-danger);
+    color: white;
+  }
+  .btn-danger:hover:not(:disabled) {
+    background: #a33a45;
+  }
+  .btn-ghost-danger {
+    color: var(--color-danger);
+    box-shadow: inset 0 0 0 1px rgb(191 70 82 / 0.35);
+    background: transparent;
+  }
+  .btn-ghost-danger:hover:not(:disabled) {
+    background: var(--color-danger-50);
+  }
+  .btn-on-dark {
+    background: white;
+    color: var(--color-brand-900);
+  }
+  .btn-on-dark:hover {
+    background: var(--color-brand-50);
+  }
+  .btn-outline-on-dark {
+    color: white;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.45);
+  }
+  .btn-outline-on-dark:hover {
+    background: rgb(255 255 255 / 0.1);
+  }
+
+  .btn-spinner {
+    width: 1rem;
+    height: 1rem;
+    border-radius: 999px;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    animation: spin 700ms linear infinite;
+  }
+
+  /* Form controls */
+  .field-control:focus-visible {
+    outline: none;
+  }
+  .field-control[aria-invalid="true"] {
+    background: #fffbfa;
+  }
+  .field-error {
+    animation: field-error-in var(--dur-standard) var(--ease-enter);
+  }
+
+  .choice-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--color-line);
+    background: white;
+    padding: 0.25rem 0.9rem 0.25rem 0.75rem;
+    font-size: 0.875rem;
+    cursor: pointer;
+    transition:
+      border-color var(--dur-quick) ease,
+      background-color var(--dur-quick) ease;
+  }
+  .choice-chip:hover {
+    border-color: var(--color-brand-200);
+  }
+  .choice-chip-box {
+    width: 1rem;
+    height: 1rem;
+    border-radius: 5px;
+    border: 1.5px solid var(--color-ink-faint);
+    transition:
+      background-color var(--dur-quick) var(--ease-signature),
+      border-color var(--dur-quick) var(--ease-signature);
+  }
+  .choice-chip:has(input:checked) {
+    border-color: var(--color-brand-600);
+    background: var(--color-brand-50);
+    color: var(--color-brand-900);
+  }
+  .choice-chip:has(input:checked) .choice-chip-box {
+    border-color: var(--color-brand-600);
+    background: var(--color-brand-600)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / 0.75rem no-repeat;
+  }
+  .choice-chip:has(input:focus-visible) {
+    outline: 2.5px solid var(--color-brand-500);
+    outline-offset: 2px;
+  }
+
+  .toast-in {
+    animation: toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Navigation link with an active indicator */
+  .nav-link {
+    border-radius: 10px;
+    padding: 0.4rem 0.8rem;
+    color: var(--color-ink-muted);
+    font-weight: 500;
+    transition:
+      color var(--dur-quick) ease,
+      background-color var(--dur-quick) ease;
+  }
+  .nav-link:hover {
+    color: var(--color-ink);
+    background: var(--color-surface-sunk);
+  }
+  .nav-link[aria-current="page"] {
+    color: var(--color-brand-700);
+    background: var(--color-brand-50);
+    font-weight: 600;
+  }
+
+  /* App shell (rehab_ui_full_package): navy sidebar, white top bar */
+  .shell-sidebar {
+    background: linear-gradient(165deg, #142c4c, var(--color-navy-950));
+  }
+  .side-item {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    border-radius: 10px;
+    padding: 0.5rem 0.7rem;
+    font-size: 0.875rem;
+    color: var(--color-navy-200);
+    transition:
+      background-color var(--dur-quick) ease,
+      color var(--dur-quick) ease;
+  }
+  a.side-item:hover {
+    background: rgb(255 255 255 / 0.07);
+    color: white;
+  }
+  .side-item[aria-current="page"] {
+    background: rgb(32 169 123 / 0.16);
+    color: white;
+    box-shadow: inset -3px 0 0 #43d3a3;
+  }
+  .side-icon {
+    display: grid;
+    place-items: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    flex-shrink: 0;
+    border-radius: 8px;
+    background: rgb(255 255 255 / 0.06);
+    color: #b3c8de;
+  }
+  .side-item[aria-current="page"] .side-icon {
+    background: rgb(35 173 124 / 0.22);
+    color: #74e0bb;
+  }
+  .shell-sidebar :focus-visible {
+    outline-color: #74e0bb;
+  }
+  .icon-btn {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    flex-shrink: 0;
+    border-radius: 10px;
+    border: 1px solid var(--color-line-soft);
+    background: white;
+    color: var(--color-ink-muted);
+  }
+  button.icon-btn:hover {
+    background: var(--color-surface);
+    color: var(--color-ink);
+  }
+
+  /* Mobile drawer: opens on the sheet curve, closes faster than it opens. */
+  @media (max-width: 1023.98px) {
+    .shell-sidebar {
+      transition:
+        transform 200ms var(--ease-exit),
+        visibility 200ms;
+    }
+    .shell-sidebar[data-open="true"] {
+      transition:
+        transform 320ms var(--ease-drawer),
+        visibility 0ms;
+    }
+  }
+  .drawer-scrim {
+    opacity: 1;
+    transition: opacity 200ms ease;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  /* Popover panels (account menu, organization switch) grow from their trigger. */
+  details[open] > .popover-panel {
+    animation: popover-in 150ms var(--ease-enter);
+  }
+  /* Other disclosures (technical parameters, raw chart values) ease their content in. */
+  details[open] > :not(summary):not(.popover-panel) {
+    animation: disclosure-in 200ms var(--ease-enter);
+  }
+
+  /* Responsive: a grid cell or a fieldset never grows to its content (a wide table, a long
+     field row); the content wraps or scrolls inside its own box instead of widening the page. */
+  .grid > *,
+  fieldset {
+    min-width: 0;
+  }
+  /* A horizontal scroll box holds its absolutely positioned content (screen-reader text in table
+     cells, badges); otherwise that content escapes the box and widens the whole page on phones. */
+  .overflow-x-auto {
+    position: relative;
+  }
+
+  /* Eyebrow above page titles: «سامانه مدیریت توان‌بخشی» */
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--color-brand-700);
+  }
+  .eyebrow::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 2px;
+    background: var(--color-brand-500);
+  }
+
+  /* Underlined tabs (patient record) */
+  .tab-link {
+    position: relative;
+    padding: 0.75rem 0.8rem;
+    font-size: 0.875rem;
+    color: var(--color-ink-muted);
+    white-space: nowrap;
+  }
+  .tab-link:hover {
+    color: var(--color-ink);
+  }
+  .tab-link[aria-current="page"],
+  .tab-link[aria-selected="true"] {
+    color: var(--color-brand-600);
+    font-weight: 700;
+  }
+  .tab-link[aria-current="page"]::after,
+  .tab-link[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0.5rem;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--color-brand-500);
+  }
+
+  /* Skeleton loader */
+  .skeleton {
+    border-radius: 8px;
+    background: linear-gradient(90deg, var(--color-surface-sunk) 0%, #f8fafc 50%, var(--color-surface-sunk) 100%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s ease-in-out infinite;
+  }
+}
+
+/* ==========================================================================
+   Banner motion — one orchestrated load moment, then quiet ambient water.
+   ========================================================================== */
+/* Banners that appear on everyday pages: short and subtle (frequency rule). */
+.notice-in {
+  animation: field-error-in var(--dur-standard) var(--ease-enter);
+}
+
+.reveal {
+  animation: reveal-up var(--dur-slow) var(--ease-enter) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+
+.draw-line {
+  stroke-dasharray: var(--len, 1200);
+  stroke-dashoffset: var(--len, 1200);
+  animation: draw 1.4s var(--ease-signature) 200ms forwards;
+}
+
+.wave-drift {
+  animation: wave-drift 9s ease-in-out infinite alternate;
+}
+.wave-drift-slow {
+  animation: wave-drift 14s ease-in-out infinite alternate-reverse;
+}
+.float-soft {
+  animation: float-soft 6s ease-in-out infinite alternate;
+}
+.pulse-dot {
+  animation: pulse-dot 2.4s ease-in-out infinite;
+}
+
+@keyframes reveal-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes field-error-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes wave-drift {
+  from {
+    transform: translateX(-3%);
+  }
+  to {
+    transform: translateX(3%);
+  }
+}
+@keyframes float-soft {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-6px);
+  }
+}
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.82);
+  }
+}
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-4px);
+  }
+}
+@keyframes disclosure-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  .draw-line {
+    stroke-dashoffset: 0;
+  }
+  /* Reduced motion is gentler, not zero: keep the fades that explain what opened. */
+  details[open] > .popover-panel,
+  details[open] > :not(summary):not(.popover-panel) {
+    animation-name: fade-in !important;
+    animation-duration: 150ms !important;
+  }
+  .drawer-scrim {
+    transition-duration: 150ms !important;
+  }
+}
+
+/* Printed pages (گزارش خلاصه بیمار, receipts): A4, no app chrome, meters and badges keep their color. */
+@page {
+  size: A4;
+  margin: 14mm 12mm;
+}
+@media print {
+  body {
+    background: #ffffff;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
+
+/* apple-design: translucent chrome turns solid for people who reduce transparency. */
+@media (prefers-reduced-transparency: reduce) {
+  .topbar-glass {
+    background: #ffffff;
+    backdrop-filter: none;
+  }
+}
