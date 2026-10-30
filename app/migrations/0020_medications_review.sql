@@ -1,0 +1,1 @@
+ALTER TABLE "rehabilitation_episodes" ADD COLUMN "medications_reviewed_on" date;
