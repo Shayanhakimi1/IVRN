@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { acceptReferralAction, cancelReferralAction, declineReferralAction } from "@/app/actions/referrals";
 import type { DuplicateCandidate } from "@/modules/patients/service";
-import { ActionForm, FormMessage, JalaliDateField, SelectField, SubmitButton, TextAreaField, useFormCtx } from "../form";
+import { ActionForm, CheckboxGroup, FormMessage, JalaliDateField, SelectField, SubmitButton, TextAreaField, useFormCtx } from "../form";
 import { AlertIcon } from "../icons";
 import { label, options } from "../labels";
 
@@ -52,7 +52,13 @@ export function AcceptReferralForm(props: { referralId: string; today: string; c
   return (
     <ActionForm action={acceptReferralAction.bind(null, props.referralId)} className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <SelectField label="مسیر بالینی اصلی" name="primaryTrack" required options={options("track")} />
+        <CheckboxGroup
+          label="مسیر بالینی"
+          name="tracks"
+          required
+          options={options("track").filter((o) => o.value !== "combined")}
+          className="sm:col-span-2 lg:col-span-3"
+        />
         <JalaliDateField label="تاریخ شروع دوره" name="startDate" required defaultIso={props.today} />
         <SelectField label="درمانگر مسئول" name="responsibleClinicianId" required options={props.clinicians} defaultValue={props.defaultClinicianId} />
         {props.facilities.length > 1 ? <SelectField label="شعبه" name="facilityId" required options={props.facilities} /> : null}

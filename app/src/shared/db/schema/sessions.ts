@@ -25,7 +25,7 @@ import {
   SIDE_CODES,
   TOLERANCE_CODES,
 } from "./codes";
-import { oneOf, pk, tracking, tstz } from "./columns";
+import { oneOf, pk, softDelete, tracking, tstz } from "./columns";
 import { patients, rehabilitationEpisodes } from "./clinical";
 import { exerciseGuides } from "./exercises";
 import { facilities, organizations, users } from "./identity";
@@ -125,6 +125,7 @@ export const treatmentSessions = pgTable(
     finalizedBy: uuid("finalized_by"),
     /** Booked together in one «نوبت‌دهی سری» (e.g. 10 sessions, twice a week); null for a single booking. */
     seriesId: uuid("series_id"),
+    ...softDelete(),
     ...tracking(),
   },
   (t) => [

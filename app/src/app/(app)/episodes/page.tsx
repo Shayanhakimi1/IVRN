@@ -6,7 +6,7 @@ import { CLINICAL_TRACKS, EPISODE_STATUSES } from "@/shared/db/schema/codes";
 import { formatJalali, toFaDigits } from "@/shared/dates/jalali";
 import { requirePagePermission } from "@/shared/http/guard";
 import { Card, EmptyState, Loading, PageHeader, PetAvatar, StatusBadge, Table, Td, Tr } from "@/ui/components";
-import { label } from "@/ui/labels";
+import { label, trackText } from "@/ui/labels";
 import { sessionCount } from "@/ui/sessions/format";
 
 export const metadata: Metadata = { title: "دوره‌های درمان" };
@@ -105,7 +105,7 @@ async function Episodes({ searchParams }: { searchParams: PageProps<"/episodes">
                     <div className="ltr num text-xs text-ink-faint">{e.ownerMobile ? toFaDigits(e.ownerMobile) : ""}</div>
                   </Td>
                   <Td>
-                    <StatusBadge tone="blue">{label("track", e.primaryTrack)}</StatusBadge>
+                    <StatusBadge tone="blue">{trackText(e)}</StatusBadge>
                   </Td>
                   <Td className="max-w-56 truncate">{e.diagnosisText}</Td>
                   <Td className="whitespace-nowrap">

@@ -12,8 +12,10 @@ import { requirePagePermission } from "@/shared/http/guard";
 import { NoticeBanner } from "@/ui/banners";
 import { Badge, ButtonLink, Card, EmptyState, Loading, PageHeader, PetAvatar, StatusBadge, Table, Td, Tr } from "@/ui/components";
 import { CalendarIcon, PlusIcon } from "@/ui/icons";
-import { label } from "@/ui/labels";
+import { ageText, label, trackText } from "@/ui/labels";
 import { SESSION_TONE } from "@/ui/sessions/session-list";
+import { DeleteRecordForm } from "@/ui/delete-record";
+import { deletePatientAction } from "@/app/actions/clinical";
 
 export const metadata: Metadata = { title: "پرونده بیمار" };
 
@@ -68,11 +70,12 @@ async function Patient({
         ? (["دوره متوقف", "amber"] as const)
         : (["بدون دوره فعال", "neutral"] as const);
   const age =
-    patient.birthDatePrecision === "unknown"
-      ? patient.estimatedAgeMonths != null
-        ? `حدود ${toFaDigits(patient.estimatedAgeMonths)} ماه`
-        : "نامعلوم"
-      : `${formatJalali(patient.birthDate)}${patient.birthDatePrecision === "estimated" ? " (تخمینی)" : ""}`;
+    [
+      patient.birthDatePrecision === "unknown" ? null : `${formatJalali(patient.birthDate)}${patient.birthDatePrecision === "estimated" ? " (تخمینی)" : ""}`,
+      ageText(patient.ageText),
+    ]
+      .filter(Boolean)
+      .join(" · ") || "نامعلوم";
 
   return (
     <div className="space-y-5">
@@ -102,6 +105,12 @@ async function Patient({
         }
       />
 
+      {sp.deleted === "episode" ? (
+        <NoticeBanner tone="success" title="دوره درمان حذف شد">
+          دوره با جلسه‌هایش از فهرست‌ها و گزارش‌ها حذف شد و حذف با نام شما در ممیزی ثبت شد.
+        </NoticeBanner>
+      ) : null}
+
       {sp.saved === "1" ? (
         <NoticeBanner tone="success" title="تغییرات پرونده ذخیره شد">
           ویرایش با نام شما در ممیزی ثبت شد.
@@ -119,7 +128,7 @@ async function Patient({
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {status ? <StatusBadge tone={status[1]}>{status[0]}</StatusBadge> : null}
-              {activeEpisode ? <StatusBadge tone="blue">{label("track", activeEpisode.primaryTrack)}</StatusBadge> : null}
+              {activeEpisode ? <StatusBadge tone="blue">{trackText(activeEpisode)}</StatusBadge> : null}
             </div>
           </div>
           {activeEpisode ? (
@@ -215,7 +224,7 @@ async function Patient({
                     ...episodes.slice(0, 2).map((e) => ({
                       key: e.id,
                       at: new Date(`${e.startDate}T00:00:00Z`),
-                      title: `شروع دوره ${label("track", e.primaryTrack)}`,
+                      title: `شروع دوره ${trackText(e)}`,
                       text: formatJalali(e.startDate),
                       href: `/episodes/${e.id}`,
                     })),
@@ -251,7 +260,7 @@ async function Patient({
                 <Tr key={e.id}>
                   <Td>
                     <Link href={`/episodes/${e.id}`} className="font-bold text-ink hover:text-brand-600">
-                      {label("track", e.primaryTrack)}
+                      {trackText(e)}
                     </Link>
                   </Td>
                   <Td className="max-w-sm truncate">{e.diagnosisText}</Td>
@@ -315,6 +324,15 @@ async function Patient({
             ))}
           </ul>
         </Card>
+      ) : null}
+
+      {can(ctx, "record.delete") ? (
+        <DeleteRecordForm
+          action={deletePatientAction.bind(null, id)}
+          title="حذف پرونده‌ی این بیمار"
+          consequence="پرونده‌ی بیمار با همه‌ی دوره‌های درمان و جلسه‌هایش"
+          confirmLabel="حذف پرونده"
+        />
       ) : null}
     </div>
   );

@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "نقش‌ها و مجوزها" };
 
 const GROUPS: { title: string; items: Permission[] }[] = [
   { title: "سازمان و دسترسی", items: ["org.manage", "member.manage", "audit.read", "platform.org.approve", "platform.sms.manage"] },
-  { title: "بیمار و دوره درمان", items: ["owner.read", "owner.write", "patient.read", "patient.write", "episode.read", "episode.manage"] },
+  { title: "بیمار و دوره درمان", items: ["owner.read", "owner.write", "patient.read", "patient.write", "episode.read", "episode.manage", "record.delete"] },
   { title: "نوبت، جلسه و تمرین", items: ["session.schedule", "session.record", "session.finalize", "session.override_overlap", "home_exercise.manage"] },
   { title: "ارزیابی، اهداف و فرم‌ها", items: ["assessment.create", "assessment.finalize", "assessment.amend", "goal.manage", "template.manage", "template.publish"] },
   { title: "فایل، گزارش و خروجی", items: ["file.upload", "file.read", "report.view", "report.export", "export.research"] },

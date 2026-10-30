@@ -11,7 +11,7 @@ import { requireUser } from "@/shared/http/guard";
 import { uploadReferralImageAction } from "@/app/actions/referrals";
 import { NoticeBanner, SectionBanner } from "@/ui/banners";
 import { Card, DefinitionList, Loading, StatusBadge } from "@/ui/components";
-import { label } from "@/ui/labels";
+import { ageText, label, labels } from "@/ui/labels";
 import { AcceptReferralForm, CancelReferralButton, DeclineReferralForm } from "@/ui/referrals/decision-forms";
 import { ImageGallery, ImageUploadForm } from "@/ui/referrals/imaging";
 import { REFERRAL_TONE } from "@/ui/referrals/tone";
@@ -147,7 +147,7 @@ async function Referral({ params, searchParams }: { params: PageProps<"/referral
               { label: "جنسیت", value: label("sex", str(p.sexCode)) },
               { label: "نژاد", value: str(p.breed) ?? "—" },
               { label: "تاریخ تولد", value: formatJalali(str(p.birthDate)) },
-              { label: "سن (ماه)", value: p.estimatedAgeMonths != null ? toFaDigits(String(p.estimatedAgeMonths)) : "—" },
+              { label: "سن", value: ageText(str(p.ageText)) ?? (p.estimatedAgeMonths != null ? `${toFaDigits(String(p.estimatedAgeMonths))} ماه` : "—") },
               { label: "عقیم شده", value: label("neuter", str(p.neuterStatus)) },
             ]}
           />
@@ -168,7 +168,7 @@ async function Referral({ params, searchParams }: { params: PageProps<"/referral
         <DefinitionList
           items={[
             { label: "تشخیص", value: str(c.diagnosisText) },
-            { label: "عضو هدف", value: label("targetBody", str(c.targetBodyCode)) },
+            { label: "عضو هدف", value: labels("targetBody", Array.isArray(c.targetBodyCodes) ? (c.targetBodyCodes as string[]) : null, str(c.targetBodyCode)) },
             { label: "وزن", value: c.weightKg != null && c.weightKg !== "" ? `${toFaDigits(String(c.weightKg))} کیلوگرم` : "—" },
             { label: "تاریخ جراحی", value: formatJalali(str(c.surgeryDate)) },
             { label: "شروع علائم", value: formatJalali(str(c.onsetDate)) },

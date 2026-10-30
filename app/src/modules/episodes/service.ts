@@ -14,11 +14,17 @@ import {
   rehabilitationEpisodes,
   users,
 } from "@/shared/db/schema";
-import { CLINICAL_TRACKS, EPISODE_STATUSES, LIMB_CODES, REFERRAL_SOURCES, TARGET_BODY_CODES } from "@/shared/db/schema/codes";
+import { CLINICAL_TRACKS, EPISODE_STATUSES, LIMB_CODES, REFERRAL_SOURCES, TARGET_BODY_CODES, TRACK_CHOICES } from "@/shared/db/schema/codes";
 import { errors } from "@/shared/errors/app-error";
 import { isoDate, optionalEnum, optionalIsoDate, optionalLongText, parseInput, toLatinDigits } from "@/shared/validation/text";
 
-/** Limbs implied by the legacy «عضو هدف» choice. */
+/** Limbs implied by the «عضو هدف» choices (لگن, ستون مهره and کاهش وزن imply none). */
+export function limbsForTargets(codes: readonly string[]): (typeof LIMB_CODES)[number][] {
+  const limbs = new Set(codes.flatMap((c) => limbsForTarget(c)));
+  return LIMB_CODES.filter((l) => limbs.has(l));
+}
+
+/** Limbs implied by one legacy «عضو هدف» choice. */
 export function limbsForTarget(code: string | null | undefined): (typeof LIMB_CODES)[number][] {
   switch (code) {
     case "forelimbs_both":
@@ -42,13 +48,37 @@ export function limbsForTarget(code: string | null | undefined): (typeof LIMB_CO
 const requiredLongText = (max: number) =>
   optionalLongText(max).pipe(z.string({ error: "این فیلد الزامی است." }).min(1, "این فیلد الزامی است."));
 
+/** The ticked tracks; an older client may send one primary track (combined = neurology and orthopedics). */
+export function resolveTracks(input: { tracks?: readonly string[]; primaryTrack?: string | null }): { tracks: (typeof TRACK_CHOICES)[number][]; primaryTrack: (typeof CLINICAL_TRACKS)[number] } | null {
+  const ticked = input.tracks?.length
+    ? input.tracks
+    : input.primaryTrack === "combined"
+      ? ["neurology", "orthopedics"]
+      : input.primaryTrack
+        ? [input.primaryTrack]
+        : [];
+  const tracks = TRACK_CHOICES.filter((t) => ticked.includes(t));
+  if (tracks.length === 0) return null;
+  return { tracks, primaryTrack: tracks.length === 1 ? tracks[0] : "combined" };
+}
+
+/** «عضو هدف», several allowed; an older client may send the single legacy code. */
+export function resolveTargets(input: { targetBodyCodes?: readonly string[]; targetBodyCode?: string | null }) {
+  const chosen = input.targetBodyCodes ?? (input.targetBodyCode ? [input.targetBodyCode] : []);
+  const targetBodyCodes = TARGET_BODY_CODES.filter((t) => chosen.includes(t));
+  return { targetBodyCodes, targetBodyCode: targetBodyCodes[0] ?? null };
+}
+
 const episodeFields = z.object({
   facilityId: z.uuid().optional(),
-  primaryTrack: z.enum(CLINICAL_TRACKS),
+  /** «مسیر بالینی»: one or more tracks, e.g. neurology and orthopedics together. */
+  tracks: z.array(z.enum(TRACK_CHOICES)).max(TRACK_CHOICES.length).optional(),
+  primaryTrack: z.enum(CLINICAL_TRACKS).optional(),
   diagnosisText: requiredLongText(2000),
   diagnosisCode: z.string().trim().max(50).nullish(),
   referralSource: optionalEnum(REFERRAL_SOURCES),
-  /** Legacy «عضو هدف»; affected limbs are derived from it when not given explicitly. */
+  /** «عضو هدف» (several allowed); affected limbs are derived from it when not given explicitly. */
+  targetBodyCodes: z.array(z.enum(TARGET_BODY_CODES)).max(TARGET_BODY_CODES.length).optional(),
   targetBodyCode: optionalEnum(TARGET_BODY_CODES),
   affectedLimbs: z.array(z.enum(LIMB_CODES)).max(4).default([]),
   /** Legacy «وزن» (kg) at admission. */
@@ -80,6 +110,7 @@ export const referralClinicalFields = episodeFields.pick({
   referralSource: true,
   diagnosisText: true,
   targetBodyCode: true,
+  targetBodyCodes: true,
   weightKg: true,
   surgeryPerformed: true,
   surgeryDate: true,
@@ -94,6 +125,7 @@ export const referralClinicalFields = episodeFields.pick({
 });
 
 export const createEpisodeInput = episodeFields.superRefine((e, ctx) => {
+  if (!resolveTracks(e)) ctx.addIssue({ code: "custom", path: ["tracks"], message: "مسیر بالینی را انتخاب کنید." });
   const today = new Date().toISOString().slice(0, 10);
   for (const f of ["onsetDate", "surgeryDate", "medicationsReviewedOn"] as const) {
     if (e[f] && e[f]! > today) ctx.addIssue({ code: "custom", path: [f], message: "تاریخ نمی‌تواند در آینده باشد." });
@@ -183,15 +215,17 @@ export async function createEpisode(ctx: AuthContext, patientId: string, raw: un
     }
     await assertClinician(tx, c, clinicianId);
 
+    const track = resolveTracks(input)!;
+    const targets = resolveTargets(input);
     const [row] = await tx
       .insert(rehabilitationEpisodes)
       .values({
-        primaryTrack: input.primaryTrack,
+        ...track,
         diagnosisText: input.diagnosisText,
         diagnosisCode: input.diagnosisCode,
         referralSource: input.referralSource,
-        targetBodyCode: input.targetBodyCode,
-        affectedLimbs: input.affectedLimbs.length ? input.affectedLimbs : limbsForTarget(input.targetBodyCode),
+        ...targets,
+        affectedLimbs: input.affectedLimbs.length ? input.affectedLimbs : limbsForTargets(targets.targetBodyCodes),
         weightKg: input.weightKg,
         surgeryPerformed: input.surgeryPerformed,
         prescription: input.prescription,
@@ -220,7 +254,7 @@ export async function createEpisode(ctx: AuthContext, patientId: string, raw: un
       action: "episode.create",
       entityType: "episode",
       entityId: row.id,
-      metadata: { patientId: pid, primaryTrack: input.primaryTrack },
+      metadata: { patientId: pid, tracks: track.tracks.join(",") },
     });
     return row;
   });
@@ -244,6 +278,7 @@ export async function listEpisodes(ctx: AuthContext, raw: unknown) {
       id: rehabilitationEpisodes.id,
       status: rehabilitationEpisodes.status,
       primaryTrack: rehabilitationEpisodes.primaryTrack,
+      tracks: rehabilitationEpisodes.tracks,
       diagnosisText: rehabilitationEpisodes.diagnosisText,
       startDate: rehabilitationEpisodes.startDate,
       endDate: rehabilitationEpisodes.endDate,
@@ -270,7 +305,12 @@ export async function listEpisodes(ctx: AuthContext, raw: unknown) {
         eq(rehabilitationEpisodes.organizationId, c.organizationId),
         facilityFilter(c),
         input.status ? eq(rehabilitationEpisodes.status, input.status) : undefined,
-        input.track ? eq(rehabilitationEpisodes.primaryTrack, input.track) : undefined,
+        // A neurology filter also finds episodes where neurology was ticked with another track.
+        input.track
+          ? input.track === "combined"
+            ? eq(rehabilitationEpisodes.primaryTrack, "combined")
+            : sql`${input.track} = any(${rehabilitationEpisodes.tracks})`
+          : undefined,
         input.patientId ? eq(rehabilitationEpisodes.patientId, input.patientId) : undefined,
         input.cursor ? lt(rehabilitationEpisodes.id, input.cursor) : undefined,
       ),
@@ -331,8 +371,26 @@ export async function updateEpisode(ctx: AuthContext, episodeId: string, raw: un
       .where(and(eq(rehabilitationEpisodes.id, id), eq(rehabilitationEpisodes.organizationId, c.organizationId), facilityFilter(c)))
       .for("update");
     if (!current) throw errors.notFound();
-    if (current.status === "discharged") {
-      throw errors.businessRule("EPISODE_DISCHARGED", "دوره ترخیص‌شده قابل ویرایش نیست؛ برای مراجعه جدید دوره تازه بسازید.");
+    // A discharged episode is only reopened (owner, 9 آبان ۱۴۰۵); its other fields stay as discharged.
+    const reopening = current.status === "discharged" && input.status === "active";
+    if (current.status === "discharged" && !reopening) {
+      throw errors.businessRule("EPISODE_DISCHARGED", "دوره ترخیص‌شده فقط دوباره باز می‌شود؛ برای مراجعه‌ی جدید، دوره‌ی تازه بسازید.");
+    }
+    if (reopening) {
+      if (!input.statusReason) throw errors.validation([{ field: "statusReason", rule: "required" }], "دلیل بازگشایی دوره را بنویسید.");
+      await tx
+        .update(rehabilitationEpisodes)
+        .set({ status: "active", endDate: null, dischargeReason: null, updatedAt: new Date(), updatedBy: c.userId })
+        .where(eq(rehabilitationEpisodes.id, id));
+      await recordAudit(tx, {
+        ...auditFromCtx(c),
+        action: "episode.status.reopened",
+        entityType: "episode",
+        entityId: id,
+        reason: input.statusReason,
+        metadata: { previousStatus: current.status, endDate: current.endDate, dischargeReason: current.dischargeReason },
+      });
+      return;
     }
 
     const statusChanged = input.status !== undefined && input.status !== current.status;
@@ -350,10 +408,18 @@ export async function updateEpisode(ctx: AuthContext, episodeId: string, raw: un
     }
     if (input.responsibleClinicianId) await assertClinician(tx, c, input.responsibleClinicianId);
 
-    const { statusReason, ...fields } = input;
+    const { statusReason, tracks, primaryTrack, targetBodyCodes, targetBodyCode, ...rest } = input;
+    const fields: Partial<typeof rehabilitationEpisodes.$inferInsert> = rest;
+    if (tracks !== undefined || primaryTrack !== undefined) {
+      const track = resolveTracks({ tracks, primaryTrack });
+      if (!track) throw errors.validation([{ field: "tracks", rule: "required" }], "مسیر بالینی را انتخاب کنید.");
+      Object.assign(fields, track);
+    }
     // Changing «عضو هدف» without explicit limbs keeps the derived limbs in step.
-    if (fields.targetBodyCode !== undefined && !(raw as { affectedLimbs?: unknown })?.affectedLimbs) {
-      fields.affectedLimbs = limbsForTarget(fields.targetBodyCode);
+    if (targetBodyCodes !== undefined || targetBodyCode !== undefined) {
+      const targets = resolveTargets({ targetBodyCodes, targetBodyCode });
+      Object.assign(fields, targets);
+      if (!(raw as { affectedLimbs?: unknown })?.affectedLimbs) fields.affectedLimbs = limbsForTargets(targets.targetBodyCodes);
     }
     const endDate = fields.endDate ?? current.endDate;
     if (endDate && endDate < (fields.startDate ?? current.startDate)) {
@@ -388,4 +454,39 @@ export async function listClinicians(ctx: AuthContext) {
       and(eq(memberships.organizationId, c.organizationId), eq(memberships.status, "active"), eq(memberships.roleCode, "clinician")),
     )
     .orderBy(users.fullName);
+}
+
+export const deleteRecordInput = z.object({
+  reason: z.string().trim().min(3, "دلیل حذف را بنویسید.").max(1000),
+});
+
+/**
+ * «حذف دوره درمان» (center admin, or a therapist the admin allowed): future appointments are
+ * cancelled and the episode with its sessions disappears from every list, report and search.
+ * Nothing is erased; the rows stay hidden in the database (migration 0024) and the audit trail
+ * keeps who deleted it and why.
+ */
+export async function deleteEpisode(ctx: AuthContext, episodeId: string, raw: unknown) {
+  const c = requireOrg(ctx, "record.delete");
+  const id = parseInput(z.uuid(), episodeId);
+  const input = parseInput(deleteRecordInput, raw);
+  return getDb().transaction(async (tx) => {
+    const [current] = await tx
+      .select({ id: rehabilitationEpisodes.id, patientId: rehabilitationEpisodes.patientId })
+      .from(rehabilitationEpisodes)
+      .where(and(eq(rehabilitationEpisodes.id, id), eq(rehabilitationEpisodes.organizationId, c.organizationId), facilityFilter(c)))
+      .for("update");
+    if (!current) throw errors.notFound();
+    const cancelledSessions = await cancelFutureSessions(tx, c, id, "حذف دوره درمان");
+    await tx.execute(sql`select soft_delete_episode(${c.organizationId}::uuid, ${id}::uuid, ${c.userId}::uuid)`);
+    await recordAudit(tx, {
+      ...auditFromCtx(c),
+      action: "episode.delete",
+      entityType: "episode",
+      entityId: id,
+      reason: input.reason,
+      metadata: { patientId: current.patientId, cancelledSessions },
+    });
+    return { patientId: current.patientId };
+  });
 }

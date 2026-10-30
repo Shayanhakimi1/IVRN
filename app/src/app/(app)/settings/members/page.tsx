@@ -2,7 +2,9 @@ import { can } from "@/modules/auth/context";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { listMemberDocuments } from "@/modules/files/service";
+import { deletesRecords } from "@/modules/auth/permissions";
 import { listMemberships } from "@/modules/memberships/service";
+import type { RoleCode } from "@/shared/db/schema/codes";
 import { listFacilities } from "@/modules/organizations/service";
 import { formatDateTimeFa, toFaDigits } from "@/shared/dates/jalali";
 import { requirePagePermission } from "@/shared/http/guard";
@@ -26,6 +28,8 @@ export default function MembersPage() {
 }
 
 const STATUS_TONE = { active: "green", pending: "amber", disabled: "red" } as const;
+/** Roles the admin can allow to delete patient records and episodes (the admin always can). */
+const DELETE_GRANT_ROLES = ["clinician", "branch_manager", "assistant"];
 
 async function Members() {
   const ctx = await requirePagePermission("member.manage");
@@ -55,6 +59,9 @@ async function Members() {
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge>{label("role", m.roleCode)}</Badge>
+          {m.roleCode !== "org_admin" && m.status === "active" && deletesRecords(m.roleCode as RoleCode, m.canDeleteRecords, m.employmentTypeCode) ? (
+            <Badge tone="red">اجازه‌ی حذف پرونده</Badge>
+          ) : null}
           <StatusBadge tone={STATUS_TONE[m.status as keyof typeof STATUS_TONE] ?? "neutral"} live={m.status === "pending"}>
             {label("membershipStatus", m.status)}
           </StatusBadge>
@@ -77,6 +84,14 @@ async function Members() {
             roleCode={m.roleCode}
             facilities={facilityOptions}
             assignableRoles={assignable}
+            deleteGrant={
+              ctx.roleCode === "org_admin" && !referringCenter && DELETE_GRANT_ROLES.includes(m.roleCode)
+                ? {
+                    value: m.canDeleteRecords === null ? "default" : m.canDeleteRecords ? "yes" : "no",
+                    byDefault: deletesRecords(m.roleCode as RoleCode, null, m.employmentTypeCode),
+                  }
+                : undefined
+            }
           />
           {m.status === "active" && (!assignable || assignable.includes(m.roleCode)) ? (
             <div className="border-t border-line-soft pt-3">

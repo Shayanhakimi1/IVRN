@@ -82,6 +82,7 @@ async function Book({ params }: { params: PageProps<"/patients/[id]/book">["para
                 therapists={therapists.map((t) => ({ value: t.id, label: `${t.fullName} (${label("role", t.roleCode)})` }))}
                 defaultTherapistId={self?.id}
                 lockedTherapist={!bookForOthers && self ? { id: self.id, name: self.fullName } : undefined}
+                targetBodyCode={episode.targetBodyCodes.length === 1 ? episode.targetBodyCodes[0] : undefined}
               />
             ) : (
               <p className="text-sm text-ink-muted">نقش شما نوبت برای درمانگران دیگر ثبت نمی‌کند.</p>

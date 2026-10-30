@@ -131,7 +131,7 @@ test("the physiotherapist accepts the referral into a new episode with its imagi
   await expect(page.getByRole("link", { name: "جکی" })).toBeVisible();
   await shot(page, "rf-inbox");
   await page.goto(referralUrl);
-  await page.getByLabel("مسیر بالینی اصلی").selectOption("orthopedics");
+  await page.locator('label.choice-chip:has(input[name="tracks[]"][value="orthopedics"])').click();
   await expect(page.getByLabel("درمانگر مسئول")).toHaveValue(/.+/);
   await shot(page, "rf-referral-accept");
   await page.getByRole("button", { name: "پذیرش و تشکیل پرونده" }).click();

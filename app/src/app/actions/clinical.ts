@@ -2,8 +2,8 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { createEpisode, updateEpisode } from "@/modules/episodes/service";
-import { createPatient, updatePatientRecord } from "@/modules/patients/service";
+import { createEpisode, deleteEpisode, updateEpisode } from "@/modules/episodes/service";
+import { createPatient, deletePatient, updatePatientRecord } from "@/modules/patients/service";
 import { formToObject, runAction, type ActionState } from "@/shared/http/action";
 
 export async function createPatientAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -37,11 +37,32 @@ export async function createEpisodeAction(patientId: string, _prev: ActionState,
   return state;
 }
 
+/** «مطمئنم؛ حذف شود» must be ticked; the browser checks it too, this covers a missing tick. */
+const unconfirmed = (fd: FormData): ActionState =>
+  fd.get("confirm") === "yes" ? null : { ok: false, message: "برای حذف، گزینه‌ی «مطمئنم؛ حذف شود» را بزنید.", fieldErrors: { confirm: "تأیید حذف لازم است." } };
+
+export async function deleteEpisodeAction(episodeId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const refused = unconfirmed(fd);
+  if (refused) return refused;
+  const { state, result } = await runAction((ctx) => deleteEpisode(ctx, episodeId, { reason: fd.get("reason") }));
+  if (state?.ok && result) redirect(`/patients/${result.patientId}?tab=episodes&deleted=episode`);
+  return state;
+}
+
+export async function deletePatientAction(patientId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const refused = unconfirmed(fd);
+  if (refused) return refused;
+  const { state } = await runAction((ctx) => deletePatient(ctx, patientId, { reason: fd.get("reason") }));
+  if (state?.ok) redirect("/patients?deleted=1");
+  return state;
+}
+
 export async function updateEpisodeStatusAction(episodeId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
-  const { state } = await runAction((ctx) => updateEpisode(ctx, episodeId, formToObject(fd)));
+  const data = formToObject(fd);
+  const { state } = await runAction((ctx) => updateEpisode(ctx, episodeId, data));
   if (state?.ok) {
     refresh();
-    return { ok: true, message: "وضعیت دوره به‌روز شد." };
+    return { ok: true, message: data.status === "active" && data.reopen ? "دوره دوباره باز شد." : "وضعیت دوره به‌روز شد." };
   }
   return state;
 }

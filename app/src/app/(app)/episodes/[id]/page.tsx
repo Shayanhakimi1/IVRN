@@ -26,7 +26,9 @@ import { PrintIcon, PulseIcon } from "@/ui/icons";
 import { GoalForm } from "@/ui/goals/goal-forms";
 import { toGoalMeasures } from "@/ui/goals/goal-measures";
 import { GoalList } from "@/ui/goals/goal-list";
-import { label } from "@/ui/labels";
+import { label, labels, trackText } from "@/ui/labels";
+import { DeleteRecordForm } from "@/ui/delete-record";
+import { deleteEpisodeAction } from "@/app/actions/clinical";
 import { rial } from "@/ui/money";
 import { NextReleaseNotice } from "@/ui/next-release";
 import { ProgressPanel } from "@/ui/progress/progress-panel";
@@ -107,7 +109,7 @@ async function Episode({ params }: { params: PageProps<"/episodes/[id]">["params
         بازگشت به پرونده {patient.name}
       </Link>
       <SectionBanner
-        title={`${label("track", e.primaryTrack)}: ${patient.name}`}
+        title={`${trackText(e)}: ${patient.name}`}
         description={`پرونده ${toFaDigits(patient.localPatientCode)} · ${facilityName}${sessionsPlanned ? ` · جلسه ${sessionCount(sessionsDone, sessionsPlanned)}` : ""}`}
         icon={<PulseIcon className="size-6" />}
         actions={
@@ -125,7 +127,11 @@ async function Episode({ params }: { params: PageProps<"/episodes/[id]">["params
 
       {e.status === "paused" ? <NoticeBanner tone="waiting" title="این دوره موقتاً متوقف شده است" /> : null}
       {e.status === "discharged" ? (
-        <NoticeBanner tone="success" title={`ترخیص در ${formatJalali(e.endDate)}`}>
+        <NoticeBanner
+          tone="success"
+          title={`ترخیص در ${formatJalali(e.endDate)}`}
+          action={can(ctx, "episode.manage") ? { href: `/patients/${patient.id}/episodes/new`, label: "دوره درمان جدید" } : undefined}
+        >
           {e.dischargeReason}
         </NoticeBanner>
       ) : null}
@@ -135,7 +141,8 @@ async function Episode({ params }: { params: PageProps<"/episodes/[id]">["params
           items={[
             { label: "سرپرست", value: ownerName },
             { label: "تشخیص", value: e.diagnosisText },
-            { label: "عضو هدف", value: label("targetBody", e.targetBodyCode) },
+            { label: "مسیر بالینی", value: trackText(e) },
+            { label: "عضو هدف", value: labels("targetBody", e.targetBodyCodes, e.targetBodyCode) },
             {
               label: "وزن",
               value: e.weightKg ? `${toFaDigits(Number(e.weightKg))} کیلوگرم` : "—",
@@ -217,6 +224,7 @@ async function Episode({ params }: { params: PageProps<"/episodes/[id]">["params
               }))}
               defaultTherapistId={self?.id}
               lockedTherapist={lockedTherapist}
+              targetBodyCode={e.targetBodyCodes.length === 1 ? e.targetBodyCodes[0] : undefined}
             />
           </div>
         ) : null}
@@ -334,10 +342,26 @@ async function Episode({ params }: { params: PageProps<"/episodes/[id]">["params
         </Card>
       ) : null}
 
-      {can(ctx, "episode.manage") && e.status !== "discharged" ? (
-        <Card title="تغییر وضعیت دوره" description="توقف موقت، ادامه یا ترخیص. دلیل هر تغییر ثبت می‌شود.">
+      {can(ctx, "episode.manage") ? (
+        <Card
+          title={e.status === "discharged" ? "بازگشایی دوره" : "تغییر وضعیت دوره"}
+          description={
+            e.status === "discharged"
+              ? "اگر درمان همین مشکل ادامه دارد، دوره را دوباره باز کنید؛ برای مشکل تازه، «دوره درمان جدید» بسازید. دلیل ثبت می‌شود."
+              : "توقف موقت، ادامه یا ترخیص. دلیل هر تغییر ثبت می‌شود."
+          }
+        >
           <EpisodeStatusForm episodeId={e.id} status={e.status} today={todayIso()} />
         </Card>
+      ) : null}
+
+      {can(ctx, "record.delete") ? (
+        <DeleteRecordForm
+          action={deleteEpisodeAction.bind(null, e.id)}
+          title="حذف این دوره درمان"
+          consequence="این دوره با همه‌ی جلسه‌هایش"
+          confirmLabel="حذف دوره درمان"
+        />
       ) : null}
     </div>
   );

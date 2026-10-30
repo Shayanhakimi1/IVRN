@@ -21,7 +21,7 @@ import {
   users,
   type ReferralPayload,
 } from "@/shared/db/schema";
-import { CLINICAL_TRACKS, IMAGING_KINDS, REFERRAL_STATUSES } from "@/shared/db/schema/codes";
+import { CLINICAL_TRACKS, IMAGING_KINDS, REFERRAL_STATUSES, TRACK_CHOICES } from "@/shared/db/schema/codes";
 import { errors } from "@/shared/errors/app-error";
 import { optionalFaText, optionalIsoDate, optionalLongText, parseInput } from "@/shared/validation/text";
 
@@ -46,7 +46,9 @@ export const imageMetaInput = z.object({
 });
 
 export const acceptReferralInput = z.object({
-  primaryTrack: z.enum(CLINICAL_TRACKS),
+  /** «مسیر بالینی»: one or more tracks; an older client may send a single primary track. */
+  tracks: z.array(z.enum(TRACK_CHOICES)).max(TRACK_CHOICES.length).optional(),
+  primaryTrack: z.enum(CLINICAL_TRACKS).optional(),
   startDate: z.iso.date().optional(),
   facilityId: z.uuid().optional(),
   responsibleClinicianId: z.uuid().optional(),
@@ -299,6 +301,7 @@ export async function acceptReferral(ctx: AuthContext, referralId: string, raw: 
     const episodeRaw = {
       ...r.payload.clinical,
       referralSource: r.payload.clinical.referralSource ?? (r.sourceOrganizationId === r.targetOrganizationId ? "surgery_ward" : "other"),
+      tracks: input.tracks,
       primaryTrack: input.primaryTrack,
       startDate: input.startDate ?? new Date().toISOString().slice(0, 10),
       facilityId: input.facilityId,

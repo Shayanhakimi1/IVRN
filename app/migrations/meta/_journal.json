@@ -169,6 +169,13 @@
       "when": 1792918240606,
       "tag": "0023_sms_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1793393139008,
+      "tag": "0024_soft_delete_multi_choice",
+      "breakpoints": true
     }
   ]
 }

@@ -56,6 +56,8 @@ export const scheduleSessionInput = z.object({
   modalityDefinitionIds: z.array(z.uuid()).max(8).default([]),
   /** Fee per chosen service (rial); empty = the center's price (decision D-24). */
   fees: z.record(z.string(), z.unknown()).default({}),
+  /** Legacy MedServiceReg «عضو هدف» of the booked services (one choice, as before). */
+  regionCode: optionalEnum(BODY_REGIONS),
 });
 
 export const rescheduleSessionInput = scheduleSessionInput.pick({
@@ -129,6 +131,7 @@ export const scheduleSeriesInput = z.object({
   skipConflicts: formBoolean().default(false),
   modalityDefinitionIds: z.array(z.uuid()).max(8).default([]),
   fees: z.record(z.string(), z.unknown()).default({}),
+  regionCode: optionalEnum(BODY_REGIONS),
 });
 
 export const listSessionsInput = z.object({
@@ -377,7 +380,7 @@ export async function scheduleSession(ctx: AuthContext, episodeId: string, raw: 
           updatedBy: c.userId,
         })
         .returning({ id: treatmentSessions.id });
-      await addPlannedServices(tx, c, [row.id], input.modalityDefinitionIds, input.fees);
+      await addPlannedServices(tx, c, [row.id], input.modalityDefinitionIds, input.fees, input.regionCode ?? null);
       await recordAudit(tx, {
         ...auditFromCtx(c),
         action: input.overrideReason ? "session.schedule.override_overlap" : "session.schedule",
@@ -418,7 +421,14 @@ async function loadBookableEpisode(tx: Executor, c: OrgContext, episodeId: strin
 }
 
 /** «انتخاب سرویس» of a booking: the same services and fees on every session booked. */
-async function addPlannedServices(tx: Executor, c: OrgContext, sessionIds: string[], modalityIds: string[], fees: Record<string, unknown>) {
+async function addPlannedServices(
+  tx: Executor,
+  c: OrgContext,
+  sessionIds: string[],
+  modalityIds: string[],
+  fees: Record<string, unknown>,
+  regionCode: string | null = null,
+) {
   const serviceIds = [...new Set(modalityIds)];
   if (!serviceIds.length || !sessionIds.length) return;
   const defs = await tx
@@ -446,6 +456,7 @@ async function addPlannedServices(tx: Executor, c: OrgContext, sessionIds: strin
         sessionId,
         modalityDefinitionId,
         feeAmount: feeOf.get(modalityDefinitionId),
+        regionCode,
         createdBy: c.userId,
         updatedBy: c.userId,
       })),
@@ -519,7 +530,7 @@ export async function scheduleSeries(ctx: AuthContext, episodeId: string, raw: u
           })),
         )
         .returning({ id: treatmentSessions.id });
-      await addPlannedServices(tx, c, rows.map((r) => r.id), input.modalityDefinitionIds, input.fees);
+      await addPlannedServices(tx, c, rows.map((r) => r.id), input.modalityDefinitionIds, input.fees, input.regionCode ?? null);
       await recordAudit(tx, {
         ...auditFromCtx(c),
         action: "session.schedule_series",
@@ -1156,7 +1167,13 @@ export async function getBookingTarget(ctx: AuthContext, patientId: string) {
   if (!patient) throw errors.notFound();
   const clinician = alias(users, "clinician");
   const episodes = await db
-    .select({ id: rehabilitationEpisodes.id, facilityId: rehabilitationEpisodes.facilityId, startDate: rehabilitationEpisodes.startDate, clinicianName: clinician.fullName })
+    .select({
+      id: rehabilitationEpisodes.id,
+      facilityId: rehabilitationEpisodes.facilityId,
+      startDate: rehabilitationEpisodes.startDate,
+      targetBodyCodes: rehabilitationEpisodes.targetBodyCodes,
+      clinicianName: clinician.fullName,
+    })
     .from(rehabilitationEpisodes)
     .leftJoin(clinician, eq(clinician.id, rehabilitationEpisodes.responsibleClinicianId))
     .where(and(eq(rehabilitationEpisodes.organizationId, c.organizationId), eq(rehabilitationEpisodes.patientId, pid), eq(rehabilitationEpisodes.status, "active")))

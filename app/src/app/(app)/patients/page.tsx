@@ -5,7 +5,7 @@ import { can } from "@/modules/auth/context";
 import { searchPatients } from "@/modules/patients/service";
 import { toFaDigits } from "@/shared/dates/jalali";
 import { requirePagePermission } from "@/shared/http/guard";
-import { SectionBanner } from "@/ui/banners";
+import { NoticeBanner, SectionBanner } from "@/ui/banners";
 import { ButtonLink, Card, EmptyState, Loading, PetAvatar, Table, Td, Tr } from "@/ui/components";
 import { PawIcon, PlusIcon, SearchIcon } from "@/ui/icons";
 import { label, options } from "@/ui/labels";
@@ -43,6 +43,13 @@ async function Patients({ searchParams }: { searchParams: PageProps<"/patients">
           ) : null
         }
       />
+      {sp.deleted === "1" ? (
+        <div className="mb-5">
+          <NoticeBanner tone="success" title="پرونده حذف شد">
+            پرونده با دوره‌ها و جلسه‌هایش از فهرست‌ها و گزارش‌ها حذف شد و حذف با نام شما در ممیزی ثبت شد.
+          </NoticeBanner>
+        </div>
+      ) : null}
       <Card>
         <form className="mb-5 flex flex-wrap gap-2" role="search">
           <label className="relative min-w-64 flex-1">

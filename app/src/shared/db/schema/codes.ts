@@ -41,6 +41,8 @@ export const BIRTH_DATE_PRECISIONS = ["exact", "estimated", "unknown"] as const;
 export const OWNER_RELATIONS = ["owner", "guardian", "contact"] as const;
 
 export const CLINICAL_TRACKS = ["neurology", "orthopedics", "weight_management", "combined"] as const;
+/** The tracks a therapist can tick together (owner, 9 آبان ۱۴۰۵); more than one makes the primary track «combined». */
+export const TRACK_CHOICES = ["neurology", "orthopedics", "weight_management"] as const;
 export const EPISODE_STATUSES = ["active", "paused", "discharged"] as const;
 export const REFERRAL_SOURCES = ["surgery_ward", "surgery_clinic", "internal_medicine", "other"] as const;
 export const LIMB_CODES = ["LF", "RF", "LH", "RH"] as const;
@@ -69,8 +71,8 @@ export const SESSION_RESPONSES = ["good_tolerance", "immediate_improvement", "no
 export const POST_SESSION_STATUSES = ["stable", "expected_fatigue", "more_pain", "complication"] as const;
 /** §6.5 «وضعیت عملکرد» before the session, compared with the last visit. */
 export const FUNCTION_TRENDS = ["better", "same", "worse"] as const;
-/** «عضو هدف» of the legacy Admission/MedServiceReg forms, same options and order. */
-export const TARGET_BODY_CODES = ["forelimbs_both", "hindlimbs_both", "RF", "LF", "RH", "LH", "weight_loss"] as const;
+/** «عضو هدف» of the legacy Admission/MedServiceReg forms, same options and order; لگن and ستون مهره added by the owner (9 آبان ۱۴۰۵). */
+export const TARGET_BODY_CODES = ["forelimbs_both", "hindlimbs_both", "RF", "LF", "RH", "LH", "pelvis", "spine", "weight_loss"] as const;
 export type TargetBodyCode = (typeof TARGET_BODY_CODES)[number];
 /** Kept for session_modalities.region_code: the legacy target codes. */
 export const BODY_REGIONS = TARGET_BODY_CODES;

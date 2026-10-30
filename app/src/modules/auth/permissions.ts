@@ -15,6 +15,8 @@ export const PERMISSIONS = [
   "patient.write",
   "episode.read",
   "episode.manage",
+  /** «حذف پرونده و دوره درمان»: the admin, and members the admin allows (memberships.can_delete_records). */
+  "record.delete",
   "assessment.create",
   "assessment.finalize",
   "assessment.amend",
@@ -60,6 +62,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, readonly Permission[]> = {
     "patient.write",
     "episode.read",
     "episode.manage",
+    "record.delete",
     "assessment.create",
     "assessment.finalize",
     "assessment.amend",
@@ -158,15 +161,30 @@ export const PLATFORM_ADMIN_PERMISSIONS: readonly Permission[] = ["platform.org.
  */
 export const REFERRING_CENTER_PERMISSIONS: readonly Permission[] = ["referral.create", "org.manage", "member.manage"];
 
+/** Permissions the center admin can grant to one member on top of the role. */
+export const GRANTABLE_PERMISSIONS: readonly Permission[] = ["record.delete"];
+
 export function permissionsFor(
   role: RoleCode | null,
   isPlatformAdmin: boolean,
   referringOnly = false,
   /** Permissions of features held back for a later release (src/shared/config/features.ts). */
   withheld: readonly Permission[] = [],
+  /** Granted to this member on top of the role (GRANTABLE_PERMISSIONS only). */
+  granted: readonly Permission[] = [],
 ): Set<Permission> {
-  const own = (role ? ROLE_PERMISSIONS[role] : []).filter((p) => !withheld.includes(p));
+  const extra = role ? granted.filter((p) => GRANTABLE_PERMISSIONS.includes(p)) : [];
+  const own = [...(role ? ROLE_PERMISSIONS[role] : []), ...extra].filter((p) => !withheld.includes(p));
   const set = new Set<Permission>(referringOnly ? own.filter((p) => REFERRING_CENTER_PERMISSIONS.includes(p)) : own);
   if (isPlatformAdmin) for (const p of PLATFORM_ADMIN_PERMISSIONS) set.add(p);
   return set;
+}
+
+/**
+ * «حذف پرونده و دوره درمان» beyond the admin: whatever the admin decided for this member, else
+ * by default the mobile and non-resident therapists, who run their own cases (owner, 9 آبان ۱۴۰۵).
+ */
+export function deletesRecords(roleCode: RoleCode, decided: boolean | null, employmentTypeCode: string | null): boolean {
+  if (decided !== null) return decided;
+  return roleCode === "clinician" && (employmentTypeCode === "mobile" || employmentTypeCode === "non_resident");
 }

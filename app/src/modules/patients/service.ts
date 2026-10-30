@@ -1,9 +1,9 @@
-import { and, desc, eq, ilike, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { auditFromCtx, recordAudit } from "@/modules/audit/service";
-import { requireOrg, type AuthContext, type OrgContext } from "@/modules/auth/context";
+import { canAccessFacility, requireOrg, type AuthContext, type OrgContext } from "@/modules/auth/context";
 import { getDb, type Executor } from "@/shared/db/client";
-import { organizationCounters, owners, patientOwners, patients } from "@/shared/db/schema";
+import { organizationCounters, owners, patientOwners, patients, rehabilitationEpisodes, treatmentSessions } from "@/shared/db/schema";
 import {
   BIRTH_DATE_PRECISIONS,
   NEUTER_STATUSES,
@@ -43,6 +43,8 @@ export const patientFields = z
       (v) => (v === "" ? null : typeof v === "string" ? toLatinDigits(v) : v),
       z.coerce.number().int().min(0).max(600).nullish(),
     ),
+    /** «سن» as typed («۳», «۸ ماه», «حدود ۵ سال»); a bare number is shown in years. */
+    ageText: optionalFaText(50),
   })
   .transform((p) => ({
     ...p,
@@ -50,6 +52,7 @@ export const patientFields = z
     // A date without an explicit precision is exact; no date means unknown — never fabricated.
     birthDatePrecision: p.birthDate ? (p.birthDatePrecision === "estimated" ? "estimated" : "exact") : "unknown",
     estimatedAgeMonths: p.estimatedAgeMonths ?? null,
+    ageText: p.ageText ?? null,
   }))
   .superRefine((p, ctx) => {
     if (p.speciesCode === "other" && !p.speciesOther) {
@@ -426,5 +429,53 @@ export async function updateOwner(ctx: AuthContext, ownerId: string, raw: unknow
       .returning({ id: owners.id });
     if (updated.length === 0) throw errors.notFound();
     await recordAudit(tx, { ...auditFromCtx(c), action: "owner.update", entityType: "owner", entityId: id });
+  });
+}
+
+/**
+ * «حذف پرونده» (center admin, or a therapist the admin allowed): the patient with every episode
+ * and session disappears from the center's lists, reports and search; future appointments are
+ * cancelled. Nothing is erased (migration 0024); the audit trail keeps who deleted it and why.
+ */
+export async function deletePatient(ctx: AuthContext, patientId: string, raw: unknown) {
+  const c = requireOrg(ctx, "record.delete");
+  const id = parseInput(z.uuid(), patientId);
+  const input = parseInput(z.object({ reason: z.string().trim().min(3, "دلیل حذف را بنویسید.").max(1000) }), raw);
+  await getDb().transaction(async (tx) => {
+    const [p] = await tx
+      .select({ id: patients.id })
+      .from(patients)
+      .where(and(eq(patients.id, id), eq(patients.organizationId, c.organizationId)))
+      .for("update");
+    if (!p) throw errors.notFound();
+    const episodes = await tx
+      .select({ id: rehabilitationEpisodes.id, facilityId: rehabilitationEpisodes.facilityId })
+      .from(rehabilitationEpisodes)
+      .where(and(eq(rehabilitationEpisodes.organizationId, c.organizationId), eq(rehabilitationEpisodes.patientId, id)));
+    // A member limited to some branches cannot delete treatment recorded in another branch.
+    if (episodes.some((e) => !canAccessFacility(c, e.facilityId))) {
+      throw errors.forbidden("این پرونده دوره‌ی درمانی در شعبه‌ی دیگری دارد؛ حذف آن با مدیر مرکز است.");
+    }
+    const cancelled = await tx
+      .update(treatmentSessions)
+      .set({ status: "cancelled", cancelReason: "حذف پرونده بیمار", updatedAt: new Date(), updatedBy: c.userId })
+      .where(
+        and(
+          eq(treatmentSessions.organizationId, c.organizationId),
+          eq(treatmentSessions.patientId, id),
+          eq(treatmentSessions.status, "scheduled"),
+          gte(treatmentSessions.scheduledStart, new Date()),
+        ),
+      )
+      .returning({ id: treatmentSessions.id });
+    await tx.execute(sql`select soft_delete_patient(${c.organizationId}::uuid, ${id}::uuid, ${c.userId}::uuid)`);
+    await recordAudit(tx, {
+      ...auditFromCtx(c),
+      action: "patient.delete",
+      entityType: "patient",
+      entityId: id,
+      reason: input.reason,
+      metadata: { episodes: episodes.length, cancelledSessions: cancelled.length },
+    });
   });
 }
