@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { createReferralAction } from "@/app/actions/referrals";
 import { PatientFields } from "@/app/(app)/patients/new/patient-form";
-import { ActionForm, Field, FormMessage, JalaliDateField, SelectField, SubmitButton, TextAreaField, TextField } from "../form";
+import { ActionForm, CheckboxGroup, Field, FormMessage, JalaliDateField, SelectField, SubmitButton, TextAreaField, TextField } from "../form";
 import { Full, FormSection } from "../form-section";
 import { ImageIcon, PlusIcon } from "../icons";
 import { options } from "../labels";
@@ -128,9 +128,9 @@ export function ReferralForm({ targets, defaultTargetId }: { targets: ReferralTa
       <TargetFields targets={targets} defaultTargetId={defaultTargetId} />
       <PatientFields />
       <FormSection title="اطلاعات پذیرش" columns={3}>
-        <SelectField label="عضو هدف" name="clinical.targetBodyCode" options={options("targetBody")} placeholder="—" />
         <TextField label="وزن (کیلوگرم)" name="clinical.weightKg" inputMode="decimal" ltr />
         <SelectField label="ارجاع" name="clinical.referralSource" options={options("referral")} placeholder="—" hint="خالی: بخش جراحی همین مرکز، یا «سایر»." />
+        <CheckboxGroup label="عضو هدف" name="clinical.targetBodyCodes" options={options("targetBody")} className={Full} />
         <TextAreaField label="عمل جراحی انجام شده" name="clinical.surgeryPerformed" rows={2} className={Full} />
         <TextAreaField label="تشخیص" name="clinical.diagnosisText" required rows={2} className={Full} />
         <JalaliDateField label="تاریخ جراحی" name="clinical.surgeryDate" />

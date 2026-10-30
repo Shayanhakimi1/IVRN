@@ -192,6 +192,11 @@ export const memberships = pgTable(
     requestedAt: tstz("requested_at").notNull().defaultNow(),
     decidedAt: tstz("decided_at"),
     decidedBy: uuid("decided_by"),
+    /**
+     * «حذف پرونده و دوره درمان» granted (true) or withheld (false) by the center admin; null keeps
+     * the default: mobile and non-resident therapists, who work on their own, have it.
+     */
+    canDeleteRecords: boolean("can_delete_records"),
     ...tracking(),
   },
   (t) => [

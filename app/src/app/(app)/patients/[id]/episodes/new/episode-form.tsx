@@ -7,6 +7,9 @@ import { options } from "@/ui/labels";
 
 type Option = { value: string; label: string };
 
+/** «مسیر بالینی»: several can be ticked, e.g. a case with both neurological and orthopedic problems. */
+const TRACKS = options("track").filter((o) => o.value !== "combined");
+
 /** Requirements §6.1 `episode.comorbidities`: a multiple choice plus free text («سایر»). */
 const COMORBIDITIES = ["آرتروز", "بیماری قلبی", "بیماری کلیوی", "بیماری غدد (دیابت، کوشینگ)", "چاقی", "تومور / نئوپلازی", "بیماری پوستی", "بیماری عصبی"].map((v) => ({
   value: v,
@@ -25,9 +28,9 @@ export function EpisodeForm(props: {
       <FormMessage />
       {/* First the fields of the legacy Admission.aspx, in its order and wording. */}
       <FormSection title="اطلاعات پذیرش" columns={3}>
-        <SelectField label="عضو هدف" name="targetBodyCode" options={options("targetBody")} placeholder="—" />
         <TextField label="وزن (کیلوگرم)" name="weightKg" inputMode="decimal" ltr />
         <SelectField label="ارجاع" name="referralSource" options={options("referral")} placeholder="—" />
+        <CheckboxGroup label="عضو هدف" name="targetBodyCodes" options={options("targetBody")} className={Full} />
         <TextAreaField label="عمل جراحی انجام شده" name="surgeryPerformed" rows={2} className={Full} />
         <TextAreaField label="تشخیص" name="diagnosisText" required rows={2} className={Full} />
       </FormSection>
@@ -42,7 +45,7 @@ export function EpisodeForm(props: {
 
       {/* Fields the new system needs beyond the legacy form. */}
       <FormSection title="اطلاعات دوره درمان" columns={3}>
-        <SelectField label="مسیر بالینی اصلی" name="primaryTrack" required options={options("track")} />
+        <CheckboxGroup label="مسیر بالینی" name="tracks" required options={TRACKS} className={Full} />
         <JalaliDateField label="تاریخ شروع دوره" name="startDate" required defaultIso={props.today} />
         <SelectField label="درمانگر مسئول" name="responsibleClinicianId" required options={props.clinicians} defaultValue={props.currentUserId} />
         {props.facilities.length > 1 ? <SelectField label="شعبه" name="facilityId" required options={props.facilities} /> : null}

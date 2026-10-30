@@ -6,6 +6,7 @@ import { formatJalali, toFaDigits } from "@/shared/dates/jalali";
 import { daySlots } from "@/shared/dates/zoned";
 import { ActionForm, FieldError, FormMessage, JalaliDateSelect, SelectField, SubmitButton, TextField, useFormCtx } from "../form";
 import { AlertIcon } from "../icons";
+import { options } from "../labels";
 import { WEEK_DAYS } from "./calendar";
 
 type Option = { value: string; label: string };
@@ -230,6 +231,15 @@ function DateWithDayBookings({ episodeId }: { episodeId: string }) {
   );
 }
 
+/** Legacy MedServiceReg «عضو هدف»: one choice for the booked services, as before. */
+function TargetBodyField({ defaultValue }: { defaultValue?: string }) {
+  return (
+    <div className="lg:max-w-xs">
+      <SelectField label="عضو هدف" name="regionCode" options={options("targetBody")} defaultValue={defaultValue} placeholder="—" />
+    </div>
+  );
+}
+
 export function ScheduleSessionForm(props: {
   episodeId: string;
   today: string;
@@ -242,6 +252,8 @@ export function ScheduleSessionForm(props: {
   defaultTherapistId?: string;
   /** A therapist books only for themselves: their own name, not a choice. */
   lockedTherapist?: { id: string; name: string };
+  /** «عضو هدف» preselected from the episode when it names a single one. */
+  targetBodyCode?: string;
 }) {
   const slots = slotOptions(props.slotMinutes);
   return (
@@ -255,6 +267,7 @@ export function ScheduleSessionForm(props: {
         <SelectField label="از ساعت" name="startTime" required options={slots} placeholder="—" />
         <SelectField label="تا ساعت" name="endTime" required options={slots} placeholder="—" />
       </div>
+      <TargetBodyField defaultValue={props.targetBodyCode} />
       <ServiceChips services={props.services} canEditFees={props.canEditFees} />
       <SlotWarnings />
       <div className="flex flex-wrap items-center gap-3">
@@ -358,6 +371,7 @@ export function SeriesScheduleForm(props: BookingProps) {
         <SelectField label="از ساعت" name="startTime" required options={slots} placeholder="—" />
         <SelectField label="تا ساعت" name="endTime" required options={slots} placeholder="—" />
       </div>
+      <TargetBodyField defaultValue={props.targetBodyCode} />
       <ServiceChips services={props.services} canEditFees={props.canEditFees} />
       <label className="choice-chip">
         <input type="checkbox" name="skipConflicts" className="sr-only" />

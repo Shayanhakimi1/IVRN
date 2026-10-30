@@ -50,7 +50,7 @@ async function EditPatient({ params }: { params: PageProps<"/patients/[id]/edit"
               sexCode: patient.sexCode,
               birthDate: patient.birthDate,
               breed: patient.breed,
-              estimatedAgeMonths: patient.estimatedAgeMonths,
+              ageText: patient.ageText,
               neuterStatus: patient.neuterStatus,
             },
             owner: primary

@@ -11,7 +11,7 @@ import { formatDateTimeFa, formatJalali, todayIso, toFaDigits } from "@/shared/d
 import { isAppError } from "@/shared/errors/app-error";
 import { requirePagePermission } from "@/shared/http/guard";
 import { Badge, DefinitionList, Loading } from "@/ui/components";
-import { label } from "@/ui/labels";
+import { label, labels, trackText } from "@/ui/labels";
 import { PrintButton } from "@/ui/print-button";
 import { MeasurePanel, seriesLabel, valueOf } from "@/ui/progress/progress-panel";
 import { sessionCount } from "@/ui/sessions/format";
@@ -107,7 +107,7 @@ async function Summary({ params }: { params: PageProps<"/episodes/[id]/summary">
             <p className="eyebrow mb-1">{org.name}</p>
             <h1 className="text-[1.45rem] font-extrabold leading-snug text-ink">گزارش خلاصه بیمار</h1>
             <p className="mt-1 text-sm text-ink-muted">
-              {patient.name} · پرونده <span className="ltr num inline-block">{patient.localPatientCode}</span> · {label("track", e.primaryTrack)}
+              {patient.name} · پرونده <span className="ltr num inline-block">{patient.localPatientCode}</span> · {trackText(e)}
             </p>
           </div>
           <div className="text-sm text-ink-soft">
@@ -126,7 +126,7 @@ async function Summary({ params }: { params: PageProps<"/episodes/[id]/summary">
             { label: "جنسیت", value: label("sex", patient.sexCode) },
             { label: "سرپرست", value: data.ownerName },
             { label: "تشخیص", value: e.diagnosisText },
-            { label: "عضو هدف", value: e.targetBodyCode ? label("targetBody", e.targetBodyCode) : null },
+            { label: "عضو هدف", value: e.targetBodyCode ? labels("targetBody", e.targetBodyCodes, e.targetBodyCode) : null },
             { label: "درمانگر مسئول", value: data.clinicianName },
             { label: "شروع دوره", value: formatJalali(e.startDate) },
             {

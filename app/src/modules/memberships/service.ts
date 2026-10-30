@@ -179,6 +179,8 @@ export async function listMemberships(ctx: AuthContext, status?: string) {
       decidedAt: memberships.decidedAt,
       degreeCode: clinicianProfiles.degreeCode,
       vetCouncilNumber: clinicianProfiles.vetCouncilNumber,
+      employmentTypeCode: clinicianProfiles.employmentTypeCode,
+      canDeleteRecords: memberships.canDeleteRecords,
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
@@ -195,6 +197,8 @@ export const decideMembershipInput = z.object({
   roleCode: z.enum(ROLE_CODES).optional(),
   /** Empty array = all facilities. */
   facilityIds: z.array(z.uuid()).max(50).optional(),
+  /** «حذف پرونده و دوره درمان»: default (by employment type), allowed or not allowed; center admin only. */
+  canDeleteRecords: z.enum(["default", "yes", "no"]).optional(),
 });
 
 export async function decideMembership(ctx: AuthContext, membershipId: string, raw: unknown) {
@@ -205,11 +209,13 @@ export async function decideMembership(ctx: AuthContext, membershipId: string, r
 
   await getDb().transaction(async (tx) => {
     const [m] = await tx
-      .select({ id: memberships.id, roleCode: memberships.roleCode, status: memberships.status })
+      .select({ id: memberships.id, roleCode: memberships.roleCode, status: memberships.status, canDeleteRecords: memberships.canDeleteRecords })
       .from(memberships)
       .where(and(eq(memberships.id, id), eq(memberships.organizationId, c.organizationId)))
       .for("update");
     if (!m) throw errors.notFound();
+    if (input.canDeleteRecords && c.roleCode !== "org_admin") throw errors.forbidden("فقط مدیر مرکز اجازه‌ی حذف پرونده را می‌دهد.");
+    const canDeleteRecords = input.canDeleteRecords ? { default: null, yes: true, no: false }[input.canDeleteRecords] : m.canDeleteRecords;
 
     const newRole = (input.roleCode ?? m.roleCode) as RoleCode;
     if (c.roleCode !== "org_admin") {
@@ -221,7 +227,7 @@ export async function decideMembership(ctx: AuthContext, membershipId: string, r
     const status = input.action === "approve" ? "active" : input.action === "disable" ? "disabled" : m.status;
     await tx
       .update(memberships)
-      .set({ roleCode: newRole, status, decidedAt: new Date(), decidedBy: c.userId, updatedAt: new Date(), updatedBy: c.userId })
+      .set({ roleCode: newRole, status, canDeleteRecords, decidedAt: new Date(), decidedBy: c.userId, updatedAt: new Date(), updatedBy: c.userId })
       .where(eq(memberships.id, id));
 
     if (input.facilityIds) {
@@ -245,7 +251,7 @@ export async function decideMembership(ctx: AuthContext, membershipId: string, r
       action: `membership.${input.action}`,
       entityType: "membership",
       entityId: id,
-      metadata: { roleCode: newRole, previousRole: m.roleCode, status },
+      metadata: { roleCode: newRole, previousRole: m.roleCode, status, canDeleteRecords: String(canDeleteRecords), previousCanDeleteRecords: String(m.canDeleteRecords) },
     });
   });
 }

@@ -53,7 +53,7 @@ export type PatientDefaults = {
     sexCode: string;
     birthDate: string | null;
     breed: string | null;
-    estimatedAgeMonths: number | null;
+    ageText: string | null;
     neuterStatus: string;
   };
   owner: { fullName: string; phone: string | null; mobile: string; address: string | null } | null;
@@ -73,13 +73,12 @@ export function PatientFields({ defaults }: { defaults?: PatientDefaults }) {
         <JalaliDateField label="تاریخ تولد" name="patient.birthDate" hint="اگر دقیق نمی‌دانید خالی بگذارید و سن را بنویسید." defaultIso={p?.birthDate} />
         <TextField label="نژاد" name="patient.breed" defaultValue={p?.breed ?? undefined} />
         <TextField
-          label="سن (ماه)"
-          name="patient.estimatedAgeMonths"
-          type="number"
-          min={0}
-          max={600}
-          ltr
-          defaultValue={p?.estimatedAgeMonths ?? undefined}
+          label="سن"
+          name="patient.ageText"
+          maxLength={50}
+          placeholder="مثلاً ۳ یا ۸ ماه"
+          hint="فقط عدد بنویسید تا «سال» حساب شود؛ برای ماه، واحد را هم بنویسید."
+          defaultValue={p?.ageText ?? undefined}
         />
         <SelectField label="عقیم شده" name="patient.neuterStatus" options={options("neuter")} placeholder="—" defaultValue={p?.neuterStatus} />
       </FormSection>

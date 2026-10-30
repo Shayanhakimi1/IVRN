@@ -20,6 +20,8 @@ export function MembershipDecisionForm(props: {
   roleCode: string;
   facilities: { value: string; label: string }[];
   assignableRoles?: string[];
+  /** «حذف پرونده و دوره درمان» as the admin set it; omitted when the viewer cannot change it. */
+  deleteGrant?: { value: "default" | "yes" | "no"; byDefault: boolean };
 }) {
   const [scope, setScope] = useState<"keep" | "all" | "selected">("keep");
   const roles = Object.entries(LABELS.role)
@@ -48,6 +50,19 @@ export function MembershipDecisionForm(props: {
               <option value="selected">شعبه‌های انتخابی</option>
             </select>
           </div>
+        ) : null}
+        {props.deleteGrant ? (
+          <SelectField
+            label="حذف پرونده و دوره درمان"
+            name="canDeleteRecords"
+            options={[
+              { value: "default", label: props.deleteGrant.byDefault ? "پیش‌فرض (درمانگر سیار/غیرمقیم: دارد)" : "پیش‌فرض (ندارد)" },
+              { value: "yes", label: "اجازه دارد" },
+              { value: "no", label: "اجازه ندارد" },
+            ]}
+            defaultValue={props.deleteGrant.value}
+            className="min-w-56"
+          />
         ) : null}
         <div className="flex flex-wrap gap-2">
           {props.status !== "active" ? (

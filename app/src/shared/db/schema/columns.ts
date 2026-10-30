@@ -24,6 +24,16 @@ export const tracking = () => ({
   updatedBy: uuid("updated_by"),
 });
 
+/**
+ * Deleted records (patients, episodes and their sessions). A row-level security policy hides a
+ * row with deleted_at from the application role on every query, so nothing has to filter it by
+ * hand; the data stays in the database and can be restored by an operator (migration 0024).
+ */
+export const softDelete = () => ({
+  deletedAt: tstz("deleted_at"),
+  deletedBy: uuid("deleted_by"),
+});
+
 /** SQL `IN (...)` check helper for code columns stored as text. */
 export function oneOf(values: readonly string[]) {
   return sql.raw(values.map((v) => `'${v.replace(/'/g, "''")}'`).join(", "));

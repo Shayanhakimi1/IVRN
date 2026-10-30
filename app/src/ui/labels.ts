@@ -1,5 +1,7 @@
 /** Persian labels for stored codes (codes are stable; labels may change — requirements §7.2). */
 
+import { toFaDigits } from "@/shared/dates/jalali";
+
 export const LABELS = {
   role: {
     org_admin: "مدیر مرکز",
@@ -75,6 +77,8 @@ export const LABELS = {
     LF: "دست چپ",
     RH: "پای راست",
     LH: "پای چپ",
+    pelvis: "لگن",
+    spine: "ستون مهره",
     weight_loss: "کاهش وزن",
   },
   side: { left: "چپ", right: "راست", bilateral: "دوطرفه" },
@@ -142,7 +146,8 @@ export const LABELS = {
     "patient.read": "مشاهده‌ی پرونده‌ی بیمار",
     "patient.write": "پذیرش و ویرایش بیمار",
     "episode.read": "مشاهده‌ی دوره‌ی درمان و جزئیات بالینی",
-    "episode.manage": "ایجاد، توقف و ترخیص دوره",
+    "episode.manage": "ایجاد، توقف، ترخیص و بازگشایی دوره",
+    "record.delete": "حذف پرونده و دوره درمان",
     "assessment.create": "ثبت ارزیابی",
     "assessment.finalize": "نهایی‌سازی ارزیابی",
     "assessment.amend": "ثبت اصلاحیه‌ی ارزیابی نهایی",
@@ -186,3 +191,20 @@ export function options<G extends keyof typeof LABELS>(group: G) {
 
 /** A unit code as shown to people: its Persian name when known, else the code itself. */
 export const unitLabel = (code: string | null | undefined) => (code ? ((LABELS.unit as Record<string, string>)[code] ?? code) : null);
+
+/** Several codes of one group, e.g. the ticked tracks «نورولوژی و ارتوپدی». */
+export function labels<G extends keyof typeof LABELS>(group: G, codes: readonly string[] | null | undefined, fallback?: string | null): string {
+  if (codes?.length) return codes.map((c) => label(group, c)).join(" و ");
+  return label(group, fallback);
+}
+
+/** «مسیر بالینی» of an episode: the ticked tracks, or its primary track for older episodes. */
+export const trackText = (e: { tracks?: readonly string[] | null; primaryTrack: string }) => labels("track", e.tracks, e.primaryTrack);
+
+/** «سن» as typed: a bare number means years («۳» → «۳ سال»), anything else is shown as written. */
+export function ageText(value: string | null | undefined): string | null {
+  const v = value?.trim();
+  if (!v) return null;
+  const latin = v.replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+  return /^\d+([.,/٫]\d+)?$/.test(latin) ? `${toFaDigits(v)} سال` : v;
+}

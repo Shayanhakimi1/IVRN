@@ -147,8 +147,9 @@ test("the center admin picks the therapist when booking; the guide opens on the 
   const therapist = page.getByRole("combobox", { name: "درمانگر" });
   await expect(therapist).toBeEnabled();
   await expect(therapist.locator("option", { hasText: "دکتر سینا مرادی" })).toHaveCount(1);
-  // The admin also has the therapist's clinical actions.
-  await expect(page.getByRole("link", { name: "ارزیابی جدید" })).toBeVisible();
+  // The admin also has the therapist's clinical actions (assessments wait for the next release).
+  await expect(page.getByRole("heading", { name: "تغییر وضعیت دوره" })).toBeVisible();
+  await expect(page.getByText("حذف این دوره درمان")).toBeVisible();
 
   // Series booking sits next to single booking.
   await page.getByRole("radio", { name: "نوبت‌دهی سری" }).click();
@@ -302,4 +303,24 @@ test("the day calendar shows the booked sessions per therapist", async ({ page }
   await shot(page, "p4-schedule");
   await page.goto("/dashboard");
   await shot(page, "p4-dashboard");
+});
+
+test("a new episode takes several tracks and target parts; booking keeps one «عضو هدف»", async ({ page }) => {
+  await login(page);
+  await page.goto(`/episodes/${episodeA}`);
+  await page.getByRole("link", { name: /بازگشت به پرونده/ }).click();
+  await page.getByRole("link", { name: "دوره درمان جدید" }).first().click();
+  const chip = (name: string, value: string) => page.locator(`label.choice-chip:has(input[name="${name}[]"][value="${value}"])`);
+  await chip("targetBodyCodes", "pelvis").click();
+  await chip("targetBodyCodes", "spine").click();
+  await chip("tracks", "neurology").click();
+  await chip("tracks", "orthopedics").click();
+  await page.locator("textarea[name=diagnosisText]").fill("فتق دیسک و دیسپلازی لگن");
+  await page.getByRole("button", { name: "ثبت و تعیین وقت" }).click();
+  await expect(page).toHaveURL(/\/episodes\/[0-9a-f-]+#booking/);
+  await expect(page.getByRole("heading", { name: /نورولوژی و ارتوپدی: بادی/ }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("لگن و ستون مهره").filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "عضو هدف" }).first()).toBeVisible();
+  // A therapist without the admin's permission sees no delete.
+  await expect(page.getByText("حذف این دوره درمان")).toHaveCount(0);
 });

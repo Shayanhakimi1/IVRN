@@ -34,7 +34,7 @@ import { toXlsx } from "@/shared/export/xlsx";
 import { zip } from "@/shared/export/zip";
 import { readBytes, removeBytes, storeBytes } from "@/shared/storage/local";
 import { parseInput } from "@/shared/validation/text";
-import { label } from "@/ui/labels";
+import { ageText, label, labels } from "@/ui/labels";
 
 // Data exports (decision D-11). Operational lists are identifiable and stay inside the center
 // (report.export). The research set (export.research) has no names, contacts, staff, free text or
@@ -113,6 +113,7 @@ async function patientsTable(db: Executor, c: OrgContext, f: Filters): Promise<T
       neuter: patients.neuterStatus,
       birthDate: patients.birthDate,
       age: patients.estimatedAgeMonths,
+      ageText: patients.ageText,
       owner: owners.fullName,
       mobile: owners.mobile,
       phone: owners.phone,
@@ -142,7 +143,8 @@ async function patientsTable(db: Executor, c: OrgContext, f: Filters): Promise<T
     col("sex", "جنسیت", ""),
     col("neuter", "عقیم شده", ""),
     col("birth", "تاریخ تولد", "شمسی؛ اگر دقیق ثبت شده باشد"),
-    col("age", "سن تخمینی (ماه)", "اگر تاریخ تولد ثبت نشده"),
+    col("ageText", "سن", "همان‌طور که ثبت شده؛ عدد تنها یعنی سال"),
+    col("age", "سن تخمینی (ماه)", "ثبت‌های قدیمی، اگر تاریخ تولد ثبت نشده"),
     ...(withOwner ? [col("owner", "سرپرست", "سرپرست اصلی"), col("mobile", "شماره همراه", ""), col("phone", "تلفن", "")] : []),
     col("created", "تاریخ ثبت", "شمسی"),
   ];
@@ -157,6 +159,7 @@ async function patientsTable(db: Executor, c: OrgContext, f: Filters): Promise<T
       label("sex", r.sex),
       label("neuter", r.neuter),
       jalali(r.birthDate),
+      ageText(r.ageText),
       r.age,
       ...(withOwner ? [r.owner, r.mobile, r.phone] : []),
       isoToJalali(r.createdAt.toISOString().slice(0, 10)),
@@ -185,9 +188,11 @@ async function episodesTable(db: Executor, c: OrgContext, f: Filters): Promise<T
       name: patients.name,
       species: patients.speciesCode,
       track: rehabilitationEpisodes.primaryTrack,
+      tracks: rehabilitationEpisodes.tracks,
       diagnosis: rehabilitationEpisodes.diagnosisText,
       diagnosisCode: rehabilitationEpisodes.diagnosisCode,
       target: rehabilitationEpisodes.targetBodyCode,
+      targets: rehabilitationEpisodes.targetBodyCodes,
       weight: rehabilitationEpisodes.weightKg,
       referral: rehabilitationEpisodes.referralSource,
       surgery: rehabilitationEpisodes.surgeryPerformed,
@@ -233,10 +238,10 @@ async function episodesTable(db: Executor, c: OrgContext, f: Filters): Promise<T
       r.code,
       r.name,
       label("species", r.species),
-      label("track", r.track),
+      labels("track", r.tracks, r.track),
       r.diagnosis,
       r.diagnosisCode,
-      r.target ? label("targetBody", r.target) : null,
+      r.target ? labels("targetBody", r.targets, r.target) : null,
       r.weight != null ? Number(r.weight) : null,
       r.referral ? label("referral", r.referral) : null,
       r.surgery,

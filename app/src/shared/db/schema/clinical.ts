@@ -26,8 +26,9 @@ import {
   SEX_CODES,
   SPECIES_CODES,
   TARGET_BODY_CODES,
+  TRACK_CHOICES,
 } from "./codes";
-import { oneOf, pk, tracking, tstz } from "./columns";
+import { oneOf, pk, softDelete, tracking, tstz } from "./columns";
 import { facilities, organizations, users } from "./identity";
 
 // Every organization-owned table has UNIQUE (organization_id, id) and children reference
@@ -76,8 +77,12 @@ export const patients = pgTable(
     neuterStatus: text("neuter_status").notNull().default("unknown"),
     birthDate: date("birth_date", { mode: "string" }),
     birthDatePrecision: text("birth_date_precision").notNull().default("unknown"),
+    /** Superseded by age_text (owner, 9 آبان ۱۴۰۵); kept for the old rows and exports. */
     estimatedAgeMonths: integer("estimated_age_months"),
+    /** «سن» as typed; a bare number is shown in years («۳ سال»), anything else as written. */
+    ageText: text("age_text"),
     archivedAt: tstz("archived_at"),
+    ...softDelete(),
     ...tracking(),
   },
   (t) => [
@@ -142,12 +147,23 @@ export const rehabilitationEpisodes = pgTable(
     organizationId: uuid("organization_id").notNull(),
     patientId: uuid("patient_id").notNull(),
     facilityId: uuid("facility_id").notNull(),
+    /** The single ticked track, or «combined» when several are ticked (see `tracks`). */
     primaryTrack: text("primary_track").notNull(),
+    /** «مسیر بالینی»: every ticked track, e.g. neurology and orthopedics together. */
+    tracks: text("tracks")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     diagnosisText: text("diagnosis_text").notNull(),
     diagnosisCode: text("diagnosis_code"),
     referralSource: text("referral_source"),
-    /** Legacy «عضو هدف» (single choice); affected_limbs is derived from it. */
+    /** The first of target_body_codes (legacy «عضو هدف» was a single choice). */
     targetBodyCode: text("target_body_code"),
+    /** «عضو هدف», several allowed (owner, 9 آبان ۱۴۰۵); affected_limbs is derived from it. */
+    targetBodyCodes: text("target_body_codes")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     /** Legacy «وزن» at admission (kg). */
     weightKg: numeric("weight_kg", { precision: 5, scale: 2 }),
     affectedLimbs: text("affected_limbs")
@@ -176,6 +192,7 @@ export const rehabilitationEpisodes = pgTable(
     endDate: date("end_date", { mode: "string" }),
     dischargeReason: text("discharge_reason"),
     responsibleClinicianId: uuid("responsible_clinician_id").references(() => users.id),
+    ...softDelete(),
     ...tracking(),
   },
   (t) => [
@@ -204,6 +221,8 @@ export const rehabilitationEpisodes = pgTable(
       "rehabilitation_episodes_target_chk",
       sql`${t.targetBodyCode} is null or ${t.targetBodyCode} in (${oneOf(TARGET_BODY_CODES)})`,
     ),
+    check("rehabilitation_episodes_targets_chk", sql`${t.targetBodyCodes} <@ array[${oneOf(TARGET_BODY_CODES)}]::text[]`),
+    check("rehabilitation_episodes_tracks_chk", sql`${t.tracks} <@ array[${oneOf(TRACK_CHOICES)}]::text[]`),
     check("rehabilitation_episodes_weight_chk", sql`${t.weightKg} is null or (${t.weightKg} > 0 and ${t.weightKg} < 1000)`),
     check(
       "rehabilitation_episodes_dates_chk",

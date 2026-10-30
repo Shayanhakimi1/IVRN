@@ -6,6 +6,7 @@ import { env } from "@/shared/config/env";
 import { getDb, type Executor } from "@/shared/db/client";
 import {
   authSessions,
+  clinicianProfiles,
   loginAttempts,
   membershipFacilities,
   memberships,
@@ -16,7 +17,7 @@ import type { RoleCode } from "@/shared/db/schema/codes";
 import { AppError, errors } from "@/shared/errors/app-error";
 import type { AuthContext } from "./context";
 import { getDummyHash, verifyPassword } from "./password";
-import { permissionsFor } from "./permissions";
+import { deletesRecords, permissionsFor, type Permission } from "./permissions";
 import { clinicalEvaluationEnabled, EVALUATION_PERMISSIONS } from "@/shared/config/features";
 
 export const SESSION_COOKIE = "wp_session";
@@ -103,9 +104,16 @@ export async function resolveSession(token: string | undefined | null): Promise<
 /** Active, approved membership of a user in an organization (or null). */
 async function findUsableMembership(executor: Executor, userId: string, organizationId: string) {
   const [m] = await executor
-    .select({ id: memberships.id, roleCode: memberships.roleCode, acceptsReferrals: organizations.acceptsReferrals })
+    .select({
+      id: memberships.id,
+      roleCode: memberships.roleCode,
+      acceptsReferrals: organizations.acceptsReferrals,
+      canDeleteRecords: memberships.canDeleteRecords,
+      employmentTypeCode: clinicianProfiles.employmentTypeCode,
+    })
     .from(memberships)
     .innerJoin(organizations, eq(organizations.id, memberships.organizationId))
+    .leftJoin(clinicianProfiles, eq(clinicianProfiles.userId, memberships.userId))
     .where(
       and(
         eq(memberships.userId, userId),
@@ -153,13 +161,20 @@ export async function buildAuthContext(
     .from(membershipFacilities)
     .where(eq(membershipFacilities.membershipId, membership.id));
   const roleCode = membership.roleCode as RoleCode;
+  const granted: Permission[] = deletesRecords(roleCode, membership.canDeleteRecords, membership.employmentTypeCode) ? ["record.delete"] : [];
   return {
     ...base,
     organizationId: session.activeOrganizationId,
     membershipId: membership.id,
     roleCode,
     facilityIds: facilityRows.length === 0 ? "all" : facilityRows.map((r) => r.facilityId),
-    permissions: permissionsFor(roleCode, session.isPlatformAdmin, membership.acceptsReferrals === false, clinicalEvaluationEnabled() ? [] : EVALUATION_PERMISSIONS),
+    permissions: permissionsFor(
+      roleCode,
+      session.isPlatformAdmin,
+      membership.acceptsReferrals === false,
+      clinicalEvaluationEnabled() ? [] : EVALUATION_PERMISSIONS,
+      granted,
+    ),
   };
 }
 
