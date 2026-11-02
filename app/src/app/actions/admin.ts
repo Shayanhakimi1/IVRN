@@ -1,7 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { decideClinician } from "@/modules/accounts/service";
+import { decideClinician, manageAccount } from "@/modules/accounts/service";
 import { createMemberAccount, decideMembership } from "@/modules/memberships/service";
 import { decideOrganization } from "@/modules/organizations/service";
 import { formToObject, runAction, type ActionState } from "@/shared/http/action";
@@ -22,6 +22,20 @@ export async function decideClinicianAction(_prev: ActionState, fd: FormData): P
   if (state?.ok) {
     refresh();
     return { ok: true, message: "تصمیم ثبت شد." };
+  }
+  return state;
+}
+
+export async function manageAccountAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { userId, ...input } = formToObject(fd) as { userId?: string; action?: string };
+  const { state, result } = await runAction((ctx) => manageAccount(ctx, userId ?? "", input));
+  if (state?.ok && result) {
+    refresh();
+    const done = { suspend: "حساب تعلیق شد.", reactivate: "حساب دوباره فعال شد.", delete: "حساب حذف شد." }[input.action as "suspend"] ?? "انجام شد.";
+    const orphan = result.centersWithoutAdmin.length
+      ? ` این مراکز دیگر مدیر فعال ندارند: ${result.centersWithoutAdmin.join("، ")}. از «تأیید مراکز» برایشان حساب مدیر بسازید.`
+      : "";
+    return { ok: true, message: done + orphan };
   }
   return state;
 }

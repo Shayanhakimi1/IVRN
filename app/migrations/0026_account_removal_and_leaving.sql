@@ -1,0 +1,4 @@
+ALTER TABLE "notifications" DROP CONSTRAINT "notifications_kind_chk";--> statement-breakpoint
+ALTER TABLE "users" ADD COLUMN "deleted_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "users" ADD COLUMN "deleted_by" uuid;--> statement-breakpoint
+ALTER TABLE "notifications" ADD CONSTRAINT "notifications_kind_chk" CHECK ("notifications"."kind" in ('referral_received', 'referral_accepted', 'referral_declined', 'referral_cancelled', 'membership_requested', 'organization_registered', 'organization_decided', 'export_ready', 'clinician_registered', 'clinician_decided', 'membership_left'));

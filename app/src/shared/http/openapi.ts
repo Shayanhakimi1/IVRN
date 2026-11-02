@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ACCOUNT_VIEWS, decideClinicianInput } from "@/modules/accounts/service";
+import { ACCOUNT_VIEWS, decideClinicianInput, manageAccountInput } from "@/modules/accounts/service";
 import { amendInput, createAssessmentInput, saveDraftInput } from "@/modules/assessments/service";
 import { listAuditInput } from "@/modules/audit/service";
 import { billingSettingsInput, voidInvoiceInput } from "@/modules/billing/service";
@@ -15,7 +15,7 @@ import { changeInput, resetInput } from "@/modules/auth/passwords";
 import type { Permission } from "@/modules/auth/permissions";
 import { loginInput } from "@/modules/auth/service";
 import { createEpisodeInput, listEpisodesInput, updateEpisodeInput } from "@/modules/episodes/service";
-import { decideMembershipInput, registerClinicianInput } from "@/modules/memberships/service";
+import { decideMembershipInput, leaveOrganizationInput, registerClinicianInput } from "@/modules/memberships/service";
 import { decideOrganizationInput, facilityInput, ownCenterInput, registerOrganizationInput, updateOrganizationInput } from "@/modules/organizations/service";
 import { createPatientInput, ownerFields, patientFields, searchPatientsInput } from "@/modules/patients/service";
 import { homeExerciseInput, stopHomeExerciseInput } from "@/modules/sessions/home-exercises";
@@ -61,7 +61,15 @@ export const ENDPOINTS: Endpoint[] = [
   { method: "get", path: "/me", summary: "کاربر فعلی، عضویت‌ها و مجوزها", tag: "auth", access: "session" },
   { method: "post", path: "/me/password", summary: "تغییر رمز (نشست‌های دیگر بسته می‌شوند)", tag: "auth", access: "session", body: changeInput },
   { method: "post", path: "/me/membership-requests", summary: "درخواست عضویت در یک مرکز تأییدشده", tag: "auth", access: "session", body: orgId, status: 201 },
-  { method: "post", path: "/me/own-centers", summary: "ثبت مرکزی که در سامانه نیست (درمانگر سیار یا مستقل)؛ بی‌درنگ فعال و درمانگر مدیر آن", tag: "auth", access: "session", body: ownCenterInput, status: 201 },
+  { method: "post", path: "/me/own-centers", summary: "ثبت مرکزی که در سامانه نیست (درمانگر سیار یا مستقل)؛ درمانگر مدیر آن", tag: "auth", access: "session", body: ownCenterInput, status: 201 },
+  {
+    method: "post",
+    path: "/me/memberships/{organizationId}/leave",
+    summary: "خروج از مرکز یا لغو درخواست عضویت؛ تنها مدیر فعال مرکز نمی‌تواند خارج شود",
+    tag: "auth",
+    access: "session",
+    body: leaveOrganizationInput,
+  },
   { method: "get", path: "/me/documents", summary: "مدارک من (با لینک‌های زمان‌دار)", tag: "files", access: "session" },
   {
     method: "post",
@@ -112,6 +120,14 @@ export const ENDPOINTS: Endpoint[] = [
     tag: "platform",
     access: "platform.account.review",
     body: decideClinicianInput.pick({ note: true }),
+  },
+  {
+    method: "post",
+    path: "/admin/accounts/{id}/{action}",
+    summary: "تعلیق، فعال‌سازی دوباره یا حذف هر حساب (action: suspend | reactivate | delete؛ حذف با confirm: true)",
+    tag: "platform",
+    access: "platform.account.review",
+    body: manageAccountInput.pick({ note: true, confirm: true }),
   },
 
   // Organization

@@ -2,10 +2,12 @@ import { and, count, desc, eq, ilike, inArray, isNull, ne, or, sql } from "drizz
 import { z } from "zod";
 import { auditFromCtx, recordAudit } from "@/modules/audit/service";
 import { requirePermission, type AuthContext } from "@/modules/auth/context";
+import { revokeAllSessions } from "@/modules/auth/service";
 import { notify } from "@/modules/notifications/service";
 import { getDb } from "@/shared/db/client";
-import { clinicianProfiles, memberships, organizations, users } from "@/shared/db/schema";
+import { clinicianProfiles, files, memberships, organizations, users } from "@/shared/db/schema";
 import { errors } from "@/shared/errors/app-error";
+import { removeBytes } from "@/shared/storage/local";
 import { optionalFaText, parseInput, toLatinDigits } from "@/shared/validation/text";
 
 /**
@@ -40,6 +42,7 @@ async function listPeople(view: Exclude<AccountView, "centers" | "referring">, q
   const db = getDb();
   const like = likeOf(q);
   const where = and(
+    isNull(users.deletedAt),
     view === "pending" ? eq(clinicianProfiles.approvalStatus, "pending") : undefined,
     view === "clinicians"
       ? and(sql`${clinicianProfiles.userId} is not null`, or(isNull(clinicianProfiles.employmentTypeCode), ne(clinicianProfiles.employmentTypeCode, "mobile")))
@@ -151,7 +154,11 @@ async function listCenters(view: "centers" | "referring", q: string, page: numbe
 /** Therapists waiting for the platform admin (dashboard and menu badge). */
 export async function countPendingClinicians(ctx: AuthContext): Promise<number | null> {
   if (!ctx.permissions.has("platform.account.review")) return null;
-  const [r] = await getDb().select({ n: count() }).from(clinicianProfiles).where(eq(clinicianProfiles.approvalStatus, "pending"));
+  const [r] = await getDb()
+    .select({ n: count() })
+    .from(clinicianProfiles)
+    .innerJoin(users, eq(users.id, clinicianProfiles.userId))
+    .where(and(eq(clinicianProfiles.approvalStatus, "pending"), isNull(users.deletedAt)));
   return r.n;
 }
 
@@ -206,4 +213,110 @@ export async function decideClinician(ctx: AuthContext, userId: string, raw: unk
       href: "/dashboard",
     });
   });
+}
+
+// ---------------------------------------------------------------------------
+// Suspending and deleting any account (owner, 11 آبان ۱۴۰۵)
+// ---------------------------------------------------------------------------
+
+export const manageAccountInput = z.object({
+  action: z.enum(["suspend", "reactivate", "delete"]),
+  note: optionalFaText(1000),
+  /** Deleting cannot be undone: the form asks for an explicit tick. */
+  confirm: z.preprocess((v) => v === true || v === "on" || v === "true", z.boolean()).optional(),
+});
+
+/**
+ * Suspend: the person cannot sign in until reactivated; every open session ends at once.
+ * Delete: the account is gone for good. Sign-in, memberships and documents end, the username,
+ * e-mail and mobile are freed for a new sign-up, and the row stays only so the records the person
+ * wrote keep their author. Platform admins are not managed here, and nobody acts on themselves.
+ * Returns the centers left without an active admin, so the platform admin can give them one.
+ */
+export async function manageAccount(ctx: AuthContext, userId: string, raw: unknown): Promise<{ centersWithoutAdmin: string[] }> {
+  requirePermission(ctx, "platform.account.review");
+  const id = parseInput(z.uuid(), userId);
+  const input = parseInput(manageAccountInput, raw);
+  if (id === ctx.userId) throw errors.forbidden("حساب خودتان را از اینجا نمی‌توانید تغییر دهید.");
+  if (input.action !== "reactivate" && !input.note) {
+    throw errors.validation([{ field: "note", rule: "required" }], "برای تعلیق یا حذف، دلیل را بنویسید.");
+  }
+  if (input.action === "delete" && !input.confirm) {
+    throw errors.validation([{ field: "confirm", rule: "required" }], "برای حذف، تأیید کنید که این کار برگشت ندارد.");
+  }
+  const db = getDb();
+  const { keys, centersWithoutAdmin } = await db.transaction(async (tx) => {
+    const [user] = await tx
+      .select({ id: users.id, username: users.username, status: users.status, isPlatformAdmin: users.isPlatformAdmin })
+      .from(users)
+      .where(and(eq(users.id, id), isNull(users.deletedAt)))
+      .for("update");
+    if (!user) throw errors.notFound();
+    if (user.isPlatformAdmin) throw errors.forbidden("حساب مدیر سامانه از اینجا تغییر نمی‌کند.");
+    const now = new Date();
+    let keys: string[] = [];
+    if (input.action === "reactivate") {
+      await tx.update(users).set({ status: "active", updatedAt: now, updatedBy: ctx.userId }).where(eq(users.id, id));
+    } else if (input.action === "suspend") {
+      await tx.update(users).set({ status: "disabled", updatedAt: now, updatedBy: ctx.userId }).where(eq(users.id, id));
+      await revokeAllSessions(tx, id);
+    } else {
+      await tx
+        .update(users)
+        .set({
+          status: "disabled",
+          username: `deleted.${id}`,
+          email: null,
+          mobile: null,
+          passwordHash: null,
+          deletedAt: now,
+          deletedBy: ctx.userId,
+          updatedAt: now,
+          updatedBy: ctx.userId,
+        })
+        .where(eq(users.id, id));
+      await revokeAllSessions(tx, id);
+      await tx
+        .update(memberships)
+        .set({ status: "disabled", decidedAt: now, decidedBy: ctx.userId, updatedAt: now, updatedBy: ctx.userId })
+        .where(and(eq(memberships.userId, id), ne(memberships.status, "disabled")));
+      await tx
+        .update(clinicianProfiles)
+        .set({ nationalId: null, birthDate: null, workMobile: null, updatedAt: now, updatedBy: ctx.userId })
+        .where(eq(clinicianProfiles.userId, id));
+      const removed = await tx
+        .update(files)
+        .set({ deletedAt: now, deletedBy: ctx.userId })
+        .where(and(eq(files.ownerUserId, id), isNull(files.deletedAt)))
+        .returning({ key: files.storageKey });
+      keys = removed.map((r) => r.key);
+    }
+    // Centers where this person was the only active admin.
+    const orphaned =
+      input.action === "reactivate"
+        ? []
+        : await tx
+            .select({ name: organizations.name })
+            .from(memberships)
+            .innerJoin(organizations, eq(organizations.id, memberships.organizationId))
+            .where(
+              and(
+                eq(memberships.userId, id),
+                eq(memberships.roleCode, "org_admin"),
+                sql`not exists (select 1 from memberships o join users u on u.id = o.user_id where o.organization_id = ${memberships.organizationId} and o.role_code = 'org_admin' and o.status = 'active' and o.user_id <> ${id} and u.status = 'active')`,
+              ),
+            );
+    await recordAudit(tx, {
+      ...auditFromCtx(ctx),
+      organizationId: null,
+      action: `user.${input.action}`,
+      entityType: "user",
+      entityId: id,
+      reason: input.note ?? undefined,
+      metadata: { username: user.username, previousStatus: user.status },
+    });
+    return { keys, centersWithoutAdmin: orphaned.map((o) => o.name) };
+  });
+  await Promise.all(keys.map(removeBytes));
+  return { centersWithoutAdmin };
 }

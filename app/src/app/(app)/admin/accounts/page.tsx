@@ -11,6 +11,7 @@ import { DocumentList } from "@/ui/documents";
 import { SearchIcon, UsersIcon } from "@/ui/icons";
 import { label } from "@/ui/labels";
 import { ClinicianDecisionForm } from "./decision-form";
+import { AccountManageForm } from "./manage-form";
 
 export const metadata: Metadata = { title: "حساب‌ها" };
 
@@ -125,7 +126,7 @@ async function Accounts({ searchParams }: { searchParams: PageProps<"/admin/acco
                           <Badge tone={u.profile.employmentTypeCode === "mobile" ? "amber" : "blue"}>{label("employment", u.profile.employmentTypeCode)}</Badge>
                         ) : null}
                         {!u.profile && !u.isPlatformAdmin ? <Badge>حساب ساخته‌شده توسط مرکز</Badge> : null}
-                        {u.status !== "active" ? <Badge tone="red">غیرفعال</Badge> : null}
+                        {u.status !== "active" ? <Badge tone="red">حساب تعلیق‌شده</Badge> : null}
                       </h2>
                       <p className="text-sm text-ink-muted">
                         <span className="ltr">{u.username}</span> · ثبت {formatDateTimeFa(u.createdAt)}
@@ -208,7 +209,10 @@ async function Accounts({ searchParams }: { searchParams: PageProps<"/admin/acco
                   <p className="mb-4 rounded-xl bg-surface px-4 py-3 text-sm text-ink-soft ring-1 ring-line-soft">یادداشت تصمیم: {u.profile.approvalNote}</p>
                 ) : null}
 
-                {u.profile ? <ClinicianDecisionForm userId={u.id} status={u.profile.approvalStatus} /> : null}
+                <div className="space-y-3">
+                  {u.profile && u.profile.approvalStatus !== "approved" ? <ClinicianDecisionForm userId={u.id} status={u.profile.approvalStatus} /> : null}
+                  {!u.isPlatformAdmin && u.id !== ctx.userId ? <AccountManageForm userId={u.id} suspended={u.status !== "active"} /> : null}
+                </div>
               </article>
             );
           })}

@@ -4,9 +4,10 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { recordAudit } from "@/modules/audit/service";
 import { login, revokeSession, setActiveOrganization } from "@/modules/auth/service";
-import { requestMembership } from "@/modules/memberships/service";
+import { leaveOrganization, requestMembership } from "@/modules/memberships/service";
 import { addOwnCenter } from "@/modules/organizations/service";
 import { getDb } from "@/shared/db/client";
+import { errors } from "@/shared/errors/app-error";
 import { formToObject, runAction, type ActionState } from "@/shared/http/action";
 import { clearSessionCookie, getAuthContext, getRequestMeta, getSessionToken, setSessionCookie } from "@/shared/http/request";
 
@@ -49,6 +50,20 @@ export async function requestMembershipAction(_prev: ActionState, fd: FormData):
   if (state?.ok) {
     refresh();
     return { ok: true, message: "درخواست عضویت ثبت شد و پس از تأیید مدیر مرکز فعال می‌شود." };
+  }
+  return state;
+}
+
+/** «خروج از مرکز»: the member leaves (or withdraws a pending request). */
+export async function leaveOrganizationAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const { organizationId, ...input } = formToObject(fd) as { organizationId?: string };
+  const { state } = await runAction((ctx) => {
+    if (fd.get("confirm") !== "on") throw errors.validation([{ field: "confirm", rule: "required" }], "برای ادامه، تیک تأیید را بزنید.");
+    return leaveOrganization(ctx, organizationId ?? "", input);
+  });
+  if (state?.ok) {
+    refresh();
+    return { ok: true, message: "از مرکز خارج شدید. هر وقت خواستید، می‌توانید دوباره درخواست عضویت بدهید." };
   }
   return state;
 }

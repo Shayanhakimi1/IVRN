@@ -135,6 +135,12 @@ export const users = pgTable(
     /** Technical platform administration only; grants NO clinical access (requirements §4). */
     isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
     lastLoginAt: tstz("last_login_at"),
+    /**
+     * Removed by the platform admin: the person can no longer sign in and the username is freed;
+     * the row stays so the records they wrote keep their author.
+     */
+    deletedAt: tstz("deleted_at"),
+    deletedBy: uuid("deleted_by"),
     ...tracking(),
   },
   (t) => [check("users_status_chk", sql`${t.status} in (${oneOf(USER_STATUSES)})`)],

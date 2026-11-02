@@ -271,15 +271,18 @@ export async function login(
     ...(meta.ip ? [{ keyType: "ip", keyValue: meta.ip, success }] : []),
   ]);
 
+  // Only someone who knows the password learns that the account is suspended.
+  const suspended = Boolean(user && user.passwordHash && ok && user.status === "disabled");
   if (!success || !user) {
     await recordAudit(db, {
       action: "auth.login",
       actorUserId: user?.id ?? null,
       outcome: "failure",
-      reason: "invalid_credentials",
+      reason: suspended ? "suspended" : "invalid_credentials",
       requestId: meta.requestId,
       ip: meta.ip,
     });
+    if (suspended) throw errors.businessRule("ACCOUNT_SUSPENDED", "حساب شما تعلیق شده است. برای پیگیری با مدیر سامانه تماس بگیرید.");
     throw invalidCredentials();
   }
   if (user.mustResetPassword) {

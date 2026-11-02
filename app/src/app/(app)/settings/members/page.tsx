@@ -59,6 +59,7 @@ async function Members() {
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge>{label("role", m.roleCode)}</Badge>
+          {m.accountDeleted ? <Badge tone="red">حساب حذف‌شده</Badge> : m.accountSuspended ? <Badge tone="red">حساب تعلیق‌شده</Badge> : null}
           {m.clinicianApproval && m.clinicianApproval !== "approved" ? (
             <Badge tone="amber">{m.clinicianApproval === "pending" ? "در انتظار تأیید مدیر سامانه" : "حساب درمانگر تأیید نشده"}</Badge>
           ) : null}

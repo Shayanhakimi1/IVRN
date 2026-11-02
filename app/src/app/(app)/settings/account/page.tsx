@@ -4,7 +4,8 @@ import { getMe } from "@/modules/auth/service";
 import { listMyDocuments } from "@/modules/files/service";
 import { requireUser } from "@/shared/http/guard";
 import { SectionBanner } from "@/ui/banners";
-import { Card, DefinitionList, Loading } from "@/ui/components";
+import { Card, DefinitionList, Loading, StatusBadge } from "@/ui/components";
+import { LeaveCenterForm } from "@/ui/centers/leave-form";
 import { ShieldIcon } from "@/ui/icons";
 import { DocumentList, UploadDocumentForm } from "@/ui/documents";
 import { label } from "@/ui/labels";
@@ -43,6 +44,26 @@ async function Account() {
           ]}
         />
       </Card>
+      {!ctx.isPlatformAdmin && me.memberships.some((m) => m.status !== "disabled") ? (
+        <Card title="مراکز من" description="مرکزهایی که در آن‌ها کار می‌کنید یا درخواست عضویت داده‌اید. اگر دیگر با مرکزی همکاری نمی‌کنید، از آن خارج شوید.">
+          <ul className="divide-y divide-line-soft">
+            {me.memberships
+              .filter((m) => m.status !== "disabled")
+              .map((m) => (
+                <li key={m.membershipId} className="space-y-2 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-ink">{m.organizationName}</span>
+                    <span className="text-sm text-ink-muted">{label("role", m.roleCode)}</span>
+                    <StatusBadge tone={m.status === "active" ? "green" : "amber"} live={m.status === "pending"}>
+                      {label("membershipStatus", m.status)}
+                    </StatusBadge>
+                  </div>
+                  <LeaveCenterForm organizationId={m.organizationId} pending={m.status === "pending"} />
+                </li>
+              ))}
+          </ul>
+        </Card>
+      ) : null}
       {!ctx.isPlatformAdmin ? (
         <Card
           title="مدارک من"

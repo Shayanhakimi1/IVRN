@@ -136,6 +136,7 @@ export const NOTIFICATION_KINDS = [
   "export_ready",
   "clinician_registered",
   "clinician_decided",
+  "membership_left",
 ] as const;
 
 /**
