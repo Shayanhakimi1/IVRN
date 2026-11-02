@@ -159,9 +159,19 @@ export const clinicianProfiles = pgTable(
       .default(sql`'{}'::text[]`),
     trainingCourses: text("training_courses"),
     onboardingStep: text("onboarding_step"),
+    /**
+     * A therapist who signs up works only after the platform admin approves the account
+     * (owner, 11 آبان ۱۴۰۵); until then none of their memberships give access.
+     */
+    approvalStatus: text("approval_status").notNull().default("pending"),
+    approvalNote: text("approval_note"),
+    approvedAt: tstz("approved_at"),
+    approvedBy: uuid("approved_by"),
     ...tracking(),
   },
   (t) => [
+    check("clinician_profiles_approval_chk", sql`${t.approvalStatus} in (${oneOf(APPROVAL_STATUSES)})`),
+    index("clinician_profiles_approval_idx").on(t.approvalStatus),
     check(
       "clinician_profiles_degree_chk",
       sql`${t.degreeCode} is null or ${t.degreeCode} in (${oneOf(DEGREE_CODES)})`,

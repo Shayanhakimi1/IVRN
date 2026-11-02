@@ -14,7 +14,7 @@ import { label } from "@/ui/labels";
 export const metadata: Metadata = { title: "نقش‌ها و مجوزها" };
 
 const GROUPS: { title: string; items: Permission[] }[] = [
-  { title: "سازمان و دسترسی", items: ["org.manage", "member.manage", "audit.read", "platform.org.approve", "platform.sms.manage"] },
+  { title: "سازمان و دسترسی", items: ["org.manage", "member.manage", "audit.read", "platform.org.approve", "platform.account.review", "platform.sms.manage"] },
   { title: "بیمار و دوره درمان", items: ["owner.read", "owner.write", "patient.read", "patient.write", "episode.read", "episode.manage", "record.delete"] },
   { title: "نوبت، جلسه و تمرین", items: ["session.schedule", "session.record", "session.finalize", "session.override_overlap", "home_exercise.manage"] },
   // Clinical evaluation is held back (src/shared/config/features.ts): its permissions are not listed.

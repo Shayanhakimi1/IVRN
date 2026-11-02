@@ -197,7 +197,7 @@ export async function createOwnCenter(
     organizationId: org.id,
     kind: "organization_registered",
     title: `مرکز ثبت‌شده توسط درمانگر: ${input.name}`,
-    body: `${who?.fullName ?? ""}${input.city ? ` · ${input.city}` : ""} · بدون نیاز به تأیید فعال شد`,
+    body: `${who?.fullName ?? ""}${input.city ? ` · ${input.city}` : ""}`,
     href: "/admin/organizations?status=approved",
   });
   return { organizationId: org.id };

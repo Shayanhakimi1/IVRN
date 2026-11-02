@@ -8,7 +8,7 @@ type Center = { value: string; label: string };
 type Mode = "existing" | "new" | "later";
 
 const OWN_CENTER_HINT =
-  "برای درمانگر سیار یا مستقل: مرکزی که در پت فیزیو ثبت نشده یا ثبت نمی‌شود. همین حالا فعال می‌شود و همه‌ی دسترسی‌ها را در آن دارید؛ پرونده‌هایش فقط برای خودتان است.";
+  "برای درمانگر سیار یا مستقل: مرکزی که در پت فیزیو ثبت نشده یا ثبت نمی‌شود. شما مدیر آن هستید و همه‌ی دسترسی‌ها را دارید؛ پرونده‌هایش فقط برای خودتان است.";
 
 /** The two fields of a center that is not in Pet Physio. */
 function OwnCenterFields() {
@@ -28,7 +28,7 @@ export function CenterChoice({ centers }: { centers: Center[] }) {
   const [mode, setMode] = useState<Mode>(centers.length ? "existing" : "new");
   const choices: { value: Mode; title: string; text: string }[] = [
     ...(centers.length ? [{ value: "existing" as const, title: "یکی از مراکز ثبت‌شده", text: "درخواست عضویت برای مدیر همان مرکز فرستاده می‌شود." }] : []),
-    { value: "new", title: "مرکز من در فهرست نیست", text: "درمانگر سیار یا مستقل؛ نام مرکز را بنویسید و همین حالا شروع کنید." },
+    { value: "new", title: "مرکز من در فهرست نیست", text: "درمانگر سیار یا مستقل؛ نام مرکز را بنویسید و خودتان مدیرش باشید." },
     { value: "later", title: "بعداً انتخاب می‌کنم", text: "از داشبورد مرکز را انتخاب یا اضافه کنید." },
   ];
   return (

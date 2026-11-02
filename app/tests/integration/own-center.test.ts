@@ -4,6 +4,7 @@
  * own workspace (not in the directory, not joinable by others).
  */
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { decideClinician } from "@/modules/accounts/service";
 import { can } from "@/modules/auth/context";
 import { registerClinician, requestMembership } from "@/modules/memberships/service";
 import { addOwnCenter, getOrganizationDirectory, listOrganizationsForReview, OWN_CENTER_LIMIT } from "@/modules/organizations/service";
@@ -26,7 +27,7 @@ const codeOf = async (p: Promise<unknown>) => {
 const account = (username: string, mobile: string) => ({ username, password: PASSWORD, fullName: "دکتر سیار", mobile });
 
 describe("a center the therapist registers", () => {
-  it("at sign-up: active at once, the therapist is its admin, and it is not offered to others", async () => {
+  it("at sign-up: usable once the platform admin approves the therapist, who is its admin; not offered to others", async () => {
     const { platformAdmin } = { platformAdmin: (await createPlatformAdmin()).ctx };
     const r = await registerClinician(
       { account: account("dr.mobile", "09121112233"), profile: { employmentTypeCode: "mobile" }, newCenter: { name: "کلینیک دامپزشکی نمونه", city: "کرج" } },
@@ -34,6 +35,11 @@ describe("a center the therapist registers", () => {
     );
     expect(r.ownOrganizationId).toBeTruthy();
     expect(r.membershipId).toBeNull();
+
+    const waiting = await contextFor("dr.mobile");
+    expect(waiting.organizationId).toBeNull();
+    expect(await codeOf(createPatient(waiting, newPatientInput()))).toBe("FORBIDDEN");
+    await decideClinician(platformAdmin, r.userId, { decision: "approve" });
 
     const ctx = await contextFor("dr.mobile");
     expect(ctx.organizationId).toBe(r.ownOrganizationId);

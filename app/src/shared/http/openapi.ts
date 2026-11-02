@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ACCOUNT_VIEWS, decideClinicianInput } from "@/modules/accounts/service";
 import { amendInput, createAssessmentInput, saveDraftInput } from "@/modules/assessments/service";
 import { listAuditInput } from "@/modules/audit/service";
 import { billingSettingsInput, voidInvoiceInput } from "@/modules/billing/service";
@@ -95,6 +96,22 @@ export const ENDPOINTS: Endpoint[] = [
     tag: "platform",
     access: "platform.org.approve",
     body: decideOrganizationInput.pick({ note: true }),
+  },
+  {
+    method: "get",
+    path: "/admin/accounts",
+    summary: "همه‌ی حساب‌ها و مراکز برای مدیر سامانه",
+    tag: "platform",
+    access: "platform.account.review",
+    query: z.object({ view: z.enum(ACCOUNT_VIEWS).optional(), q: z.string().optional(), page: z.number().int().optional() }),
+  },
+  {
+    method: "post",
+    path: "/admin/clinicians/{id}/{action}",
+    summary: "تأیید، رد یا تعلیق حساب درمانگر (action: approve | reject | suspend)",
+    tag: "platform",
+    access: "platform.account.review",
+    body: decideClinicianInput.pick({ note: true }),
   },
 
   // Organization

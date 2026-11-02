@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import type { AuthContext } from "@/modules/auth/context";
 import { hashPassword } from "@/modules/auth/password";
 import { buildAuthContext, login, resolveSession } from "@/modules/auth/service";
+import { decideClinician } from "@/modules/accounts/service";
 import { decideMembership, registerClinician } from "@/modules/memberships/service";
 import { decideOrganization, registerOrganization } from "@/modules/organizations/service";
 import { getDb } from "@/shared/db/client";
@@ -115,6 +116,11 @@ export async function createOrganization(opts: { name?: string; approve?: boolea
   return { organizationId, adminUserId: userId, adminUsername: username };
 }
 
+/** The platform admin approves a therapist who signed up (their memberships give access only then). */
+export async function approveClinician(userId: string) {
+  await decideClinician((await createPlatformAdmin()).ctx, userId, { decision: "approve" });
+}
+
 /** Registers a user who requests membership and gets approved with the given role. */
 export async function addMember(orgAdmin: AuthContext, organizationId: string, role: RoleCode, facilityIds?: string[]) {
   const username = uniq(role);
@@ -126,6 +132,7 @@ export async function addMember(orgAdmin: AuthContext, organizationId: string, r
     },
     meta(),
   );
+  await approveClinician(userId);
   await decideMembership(orgAdmin, membershipId!, { action: "approve", roleCode: role, facilityIds });
   return { userId, membershipId: membershipId!, username, ctx: await contextFor(username) };
 }

@@ -22,6 +22,8 @@ const ICON: Record<string, typeof ReferralIcon> = {
   organization_registered: BuildingIcon,
   organization_decided: BuildingIcon,
   export_ready: DownloadIcon,
+  clinician_registered: UsersIcon,
+  clinician_decided: CheckCircleIcon,
 };
 
 /** «۵ دقیقه پیش» for the last day, then the Jalali date and time. */

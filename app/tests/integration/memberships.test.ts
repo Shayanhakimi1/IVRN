@@ -6,6 +6,7 @@ import { createPatient } from "@/modules/patients/service";
 import { AppError } from "@/shared/errors/app-error";
 import {
   addMember,
+  approveClinician,
   closeMigrator,
   contextFor,
   contextFromToken,
@@ -79,7 +80,7 @@ describe("clinician membership (legacy TreatmentPhysiotherapist → RegConfirm)"
     const { organizationId, adminUsername } = await createOrganization();
     const orgAdmin = await contextFor(adminUsername);
 
-    const { membershipId } = await registerClinician(
+    const { membershipId, userId: userIdOf } = await registerClinician(
       {
         account: { username: "dr.rahimi", password: PASSWORD, fullName: "دکتر رحیمی", mobile: "۰۹۱۲۳۴۵۶۷۸۹" },
         profile: { degreeCode: "dvm", activityAreas: ["pets"], nationalId: "۰۰۱۲۳۴۵۶۷۸" },
@@ -94,6 +95,11 @@ describe("clinician membership (legacy TreatmentPhysiotherapist → RegConfirm)"
 
     expect((await listMemberships(orgAdmin, "pending")).map((m) => m.id)).toContain(membershipId);
     await decideMembership(orgAdmin, membershipId!, { action: "approve", roleCode: "clinician" });
+
+    // The center said yes, but the account still waits for the platform admin.
+    const { token: waiting } = await login({ username: "dr.rahimi", password: PASSWORD }, meta());
+    expect((await contextFromToken(waiting)).organizationId).toBeNull();
+    await approveClinician(userIdOf);
 
     // A fresh login selects the now-usable organization.
     const { token: live } = await login({ username: "dr.rahimi", password: PASSWORD }, meta());
