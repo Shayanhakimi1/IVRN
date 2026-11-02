@@ -7,6 +7,7 @@ import { createEpisode, createEpisodeInput, referralClinicalFields } from "@/mod
 import { clinicalImageUrl, storeClinicalImage, type Upload } from "@/modules/files/service";
 import { createPatient, ownerFields, patientFields } from "@/modules/patients/service";
 import { membersWith, notify } from "@/modules/notifications/service";
+import { notOwnCenter } from "@/modules/organizations/service";
 import { flushSoon, queueReferralDecision, queueReferralReceived } from "@/modules/sms/service";
 import { getDb, type Executor } from "@/shared/db/client";
 import {
@@ -132,7 +133,7 @@ export async function listReferralTargets(ctx: AuthContext) {
   const orgs = await db
     .select({ id: organizations.id, name: organizations.name, city: organizations.city })
     .from(organizations)
-    .where(and(eq(organizations.approvalStatus, "approved"), eq(organizations.status, "active"), eq(organizations.acceptsReferrals, true)))
+    .where(and(eq(organizations.approvalStatus, "approved"), eq(organizations.status, "active"), eq(organizations.acceptsReferrals, true), notOwnCenter))
     .orderBy(asc(organizations.name));
   if (orgs.length === 0) return [];
   const therapists = await db
@@ -161,6 +162,7 @@ export async function createReferral(ctx: AuthContext, raw: unknown) {
         eq(organizations.approvalStatus, "approved"),
         eq(organizations.status, "active"),
         eq(organizations.acceptsReferrals, true),
+        notOwnCenter,
       ),
     );
   if (!target) throw errors.validation([{ field: "targetOrganizationId", rule: "exists", message: "این مرکز ارجاع نمی‌پذیرد." }]);

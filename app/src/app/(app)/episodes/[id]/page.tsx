@@ -30,7 +30,6 @@ import { label, labels, trackText } from "@/ui/labels";
 import { DeleteRecordForm } from "@/ui/delete-record";
 import { deleteEpisodeAction } from "@/app/actions/clinical";
 import { rial } from "@/ui/money";
-import { NextReleaseNotice } from "@/ui/next-release";
 import { ProgressPanel } from "@/ui/progress/progress-panel";
 import { ImageGallery } from "@/ui/referrals/imaging";
 import { HomeExerciseList, PrescribeExerciseForm } from "@/ui/sessions/home-exercises";
@@ -268,8 +267,6 @@ async function Episode({ params }: { params: PageProps<"/episodes/[id]">["params
           <OwnerLinkPanel episodeId={e.id} link={ownerLink} canManage={canExercise && e.status !== "discharged"} />
         </div>
       </Card>
-
-      {!evaluation ? <NextReleaseNotice compact /> : null}
 
       {evaluation ? (
         <Card

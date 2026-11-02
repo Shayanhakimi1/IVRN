@@ -6,7 +6,7 @@ import { getMe } from "@/modules/auth/service";
 import { getActivityTrend, getDashboardStats } from "@/modules/dashboard/service";
 import { listEpisodes } from "@/modules/episodes/service";
 import { listSessions } from "@/modules/sessions/service";
-import { getOrganizationDirectory } from "@/modules/organizations/service";
+import { canAddOwnCenter, getOrganizationDirectory } from "@/modules/organizations/service";
 import { listFollowUps } from "@/modules/progress/service";
 import { countOpenReferrals, listReferrals } from "@/modules/referrals/service";
 import { formatDateTimeFa, formatJalali, todayIso, toFaDigits } from "@/shared/dates/jalali";
@@ -15,6 +15,7 @@ import { addDaysIso } from "@/shared/dates/zoned";
 import { NoticeBanner, PromoBanner } from "@/ui/banners";
 import { ButtonLink, Card, EmptyState, KpiCard, Loading, PageHeader, PetAvatar, StatusBadge, Table, Td, Tr } from "@/ui/components";
 import { AlertIcon, CalendarIcon, CheckCircleIcon, ClockIcon, FolderIcon, PawIcon, PlusIcon, ReferralIcon, UsersIcon } from "@/ui/icons";
+import { OwnCenterForm } from "@/ui/centers/center-choice";
 import { ClinicIllustration } from "@/ui/illustrations";
 import { label } from "@/ui/labels";
 import { FollowUpList } from "@/ui/progress/follow-ups";
@@ -68,7 +69,8 @@ async function Dashboard() {
     const usable = me.memberships.filter((m) => m.status === "active" && m.organizationApproval === "approved");
     const pendingOwnOrg = me.memberships.find((m) => m.roleCode === "org_admin" && m.organizationApproval === "pending");
     const pendingMembership = me.memberships.find((m) => m.status === "pending");
-    const directory = !ctx.isPlatformAdmin && usable.length === 0 && !pendingOwnOrg ? await getOrganizationDirectory() : [];
+    const choosing = !ctx.isPlatformAdmin && usable.length === 0 && !pendingOwnOrg;
+    const [directory, ownCenter] = choosing ? await Promise.all([getOrganizationDirectory(), canAddOwnCenter(ctx)]) : [[], false];
 
     return (
       <div className="space-y-6">
@@ -147,17 +149,27 @@ async function Dashboard() {
           </Card>
         ) : null}
 
-        {directory.length > 0 ? (
-          <PromoBanner tone="plain" title="درخواست عضویت در یک مرکز" illustration={<ClinicIllustration className="w-full" />}>
-            مرکزی را که در آن کار می‌کنید انتخاب کنید تا درخواست شما برای مدیرش فرستاده شود.
-            <div className="mt-4">
-              <MembershipRequestForm
-                centers={directory.map((c) => ({
-                  value: c.id,
-                  label: c.city ? `${c.name} (${c.city})` : c.name,
-                }))}
-              />
-            </div>
+        {directory.length > 0 || ownCenter ? (
+          <PromoBanner tone="plain" title="مرکز محل کار" illustration={<ClinicIllustration className="w-full" />}>
+            {directory.length > 0 ? (
+              <>
+                مرکزی را که در آن کار می‌کنید انتخاب کنید تا درخواست شما برای مدیرش فرستاده شود.
+                <div className="mt-4">
+                  <MembershipRequestForm
+                    centers={directory.map((c) => ({
+                      value: c.id,
+                      label: c.city ? `${c.name} (${c.city})` : c.name,
+                    }))}
+                  />
+                </div>
+              </>
+            ) : null}
+            {ownCenter ? (
+              <div className={directory.length > 0 ? "mt-6 border-t border-line-soft pt-5" : ""}>
+                <h3 className="mb-3 font-bold text-ink">مرکز شما در فهرست نیست؟</h3>
+                <OwnCenterForm />
+              </div>
+            ) : null}
           </PromoBanner>
         ) : null}
       </div>
@@ -258,6 +270,7 @@ async function Dashboard() {
     countOpenReferrals(ctx),
     canSeeEpisodes && clinicalEvaluationEnabled() ? listFollowUps(ctx, { mine: isTherapist, horizonDays: 3, limit: 5 }) : null,
   ]);
+  const ownCenter = await canAddOwnCenter(ctx);
   const todaysSessions = (todays?.sessions ?? []).filter((x) => x.status !== "cancelled");
   const nowTime = new Intl.DateTimeFormat("en-GB", {
     timeZone: todays?.timeZone ?? "Asia/Tehran",
@@ -325,6 +338,11 @@ async function Dashboard() {
             {canSeeSchedule ? (
               <ButtonLink href="/sessions" variant="secondary" icon={<CalendarIcon className="size-4" />}>
                 جلسات و نوبت‌ها
+              </ButtonLink>
+            ) : null}
+            {ownCenter ? (
+              <ButtonLink href="/centers/new" variant="secondary" icon={<PlusIcon className="size-4" />}>
+                افزودن مرکز
               </ButtonLink>
             ) : null}
           </>

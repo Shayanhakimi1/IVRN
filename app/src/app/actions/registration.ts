@@ -23,8 +23,8 @@ function assertPasswordsMatch(fd: FormData, schema: z.ZodType, input: unknown) {
   throw errors.validation([...details, MISMATCH]);
 }
 
-async function signIn(userId: string, meta: { ip: string | null; userAgent: string | null }) {
-  const session = await createSession(getDb(), { userId, ip: meta.ip, userAgent: meta.userAgent, activeOrganizationId: null });
+async function signIn(userId: string, meta: { ip: string | null; userAgent: string | null }, activeOrganizationId: string | null = null) {
+  const session = await createSession(getDb(), { userId, ip: meta.ip, userAgent: meta.userAgent, activeOrganizationId });
   await setSessionCookie(session.token, session.expiresAt);
 }
 
@@ -54,13 +54,15 @@ export async function registerClinicianAction(_prev: ActionState, fd: FormData):
   const input = {
     account: data.account ?? {},
     profile: { activityAreas: [], ...(data.profile as object) },
-    organizationId: data.organizationId,
+    organizationId: data.organizationId || null,
+    newCenter: data.newCenter ?? null,
   };
   const { state } = await runAction(
     async (_ctx, meta) => {
       assertPasswordsMatch(fd, registerClinicianInput, input);
-      const { userId } = await registerClinician(input, meta);
-      await signIn(userId, meta);
+      const { userId, ownOrganizationId } = await registerClinician(input, meta);
+      // A center the therapist registered is usable at once: open it.
+      await signIn(userId, meta, ownOrganizationId);
     },
     { auth: false },
   );

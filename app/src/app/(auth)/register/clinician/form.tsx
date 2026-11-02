@@ -3,6 +3,7 @@
 import { registerClinicianAction } from "@/app/actions/registration";
 import { ActionForm, CheckboxGroup, FormMessage, JalaliDateField, SelectField, SubmitButton, TextAreaField, TextField } from "@/ui/form";
 import { Full, FormSection } from "@/ui/form-section";
+import { CenterChoice } from "@/ui/centers/center-choice";
 import { options } from "@/ui/labels";
 import { AccountFields } from "../account-fields";
 
@@ -12,7 +13,7 @@ export function ClinicianRegisterForm({ centers }: { centers: { value: string; l
       <FormMessage />
       <AccountFields title="حساب کاربری" />
       <FormSection title="مشخصات حرفه‌ای">
-        <SelectField label="مرکز محل کار" name="organizationId" options={centers} placeholder="بعداً انتخاب می‌کنم" />
+        <CenterChoice centers={centers} />
         <TextField label="شماره نظام دامپزشکی" name="profile.vetCouncilNumber" ltr />
         <TextField label="کد ملی" name="profile.nationalId" ltr inputMode="numeric" hint="فقط مدیر مرکز آن را می‌بیند." />
         <JalaliDateField label="تاریخ تولد" name="profile.birthDate" />

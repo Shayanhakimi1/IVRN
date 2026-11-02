@@ -165,7 +165,8 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
   });
   const k = report.kpi;
   const track = typeof sp.track === "string" && (CLINICAL_TRACKS as readonly string[]).includes(sp.track) ? sp.track : undefined;
-  const outcomes = can(ctx, "episode.read") && clinicalEvaluationEnabled() ? await getOutcomes(ctx, { from: report.from, to: report.to, track }) : null;
+  const evaluation = clinicalEvaluationEnabled();
+  const outcomes = can(ctx, "episode.read") && evaluation ? await getOutcomes(ctx, { from: report.from, to: report.to, track }) : null;
   const current = preset ?? (custom ? null : 90);
   const weekLabel = (iso: string) => formatJalali(iso).split("/").slice(1).join("/");
 
@@ -210,7 +211,7 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
         </span>
       </form>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+      <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${evaluation ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>
         <KpiCard label="دوره‌های فعال" value={k.activeEpisodes} hint="هم‌اکنون" icon={<FolderIcon className="size-4.5" />} href="/episodes?status=active" />
         <KpiCard
           label="دوره‌های تازه"
@@ -226,13 +227,15 @@ async function Reports({ searchParams }: { searchParams: PageProps<"/reports">["
           icon={<CalendarIcon className="size-4.5" />}
           tone="purple"
         />
-        <KpiCard
-          label="اهداف محقق‌شده"
-          value={k.goalsDecided ? `${toFaDigits(k.goalsAchieved)} از ${toFaDigits(k.goalsDecided)}` : "—"}
-          hint="اهدافی که در این بازه تعیین‌تکلیف شدند"
-          icon={<TargetIcon className="size-4.5" />}
-          tone="amber"
-        />
+        {evaluation ? (
+          <KpiCard
+            label="اهداف محقق‌شده"
+            value={k.goalsDecided ? `${toFaDigits(k.goalsAchieved)} از ${toFaDigits(k.goalsDecided)}` : "—"}
+            hint="اهدافی که در این بازه تعیین‌تکلیف شدند"
+            icon={<TargetIcon className="size-4.5" />}
+            tone="amber"
+          />
+        ) : null}
       </div>
 
       <div className="grid items-start gap-5 xl:grid-cols-2">

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { recordAudit } from "@/modules/audit/service";
 import { login, revokeSession, setActiveOrganization } from "@/modules/auth/service";
 import { requestMembership } from "@/modules/memberships/service";
+import { addOwnCenter } from "@/modules/organizations/service";
 import { getDb } from "@/shared/db/client";
 import { formToObject, runAction, type ActionState } from "@/shared/http/action";
 import { clearSessionCookie, getAuthContext, getRequestMeta, getSessionToken, setSessionCookie } from "@/shared/http/request";
@@ -49,5 +50,16 @@ export async function requestMembershipAction(_prev: ActionState, fd: FormData):
     refresh();
     return { ok: true, message: "درخواست عضویت ثبت شد و پس از تأیید مدیر مرکز فعال می‌شود." };
   }
+  return state;
+}
+
+/** «افزودن مرکز»: a center not in Pet Physio, usable at once with the therapist as its admin. */
+export async function addOwnCenterAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const data = formToObject(fd) as { newCenter?: object };
+  const { state } = await runAction(async (ctx) => {
+    const { organizationId } = await addOwnCenter(ctx, data.newCenter ?? {});
+    await setActiveOrganization(ctx, organizationId);
+  });
+  if (state?.ok) redirect("/dashboard");
   return state;
 }

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { listEpisodes } from "@/modules/episodes/service";
+import { clinicalEvaluationEnabled } from "@/shared/config/features";
 import { CLINICAL_TRACKS, EPISODE_STATUSES } from "@/shared/db/schema/codes";
 import { formatJalali, toFaDigits } from "@/shared/dates/jalali";
 import { requirePagePermission } from "@/shared/http/guard";
@@ -29,6 +30,7 @@ async function Episodes({ searchParams }: { searchParams: PageProps<"/episodes">
   const track = pick(sp.track, CLINICAL_TRACKS);
   const cursor = typeof sp.cursor === "string" ? sp.cursor : undefined;
   const result = await listEpisodes(ctx, { status, track, cursor, limit: 25 });
+  const evaluation = clinicalEvaluationEnabled();
   const href = (over: Record<string, string | undefined>) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries({ status, track, ...over })) if (v) q.set(k, v);
@@ -86,7 +88,7 @@ async function Episodes({ searchParams }: { searchParams: PageProps<"/episodes">
               </EmptyState>
             </div>
           ) : (
-            <Table head={["بیمار", "سرپرست", "مسیر بالینی", "تشخیص", "درمانگر / شعبه", "شروع", "آخرین ارزیابی", "جلسه", "وضعیت"]}>
+            <Table head={["بیمار", "سرپرست", "مسیر بالینی", "تشخیص", "درمانگر / شعبه", "شروع", ...(evaluation ? ["آخرین ارزیابی"] : []), "جلسه", "وضعیت"]}>
               {result.items.map((e) => (
                 <Tr key={e.id}>
                   <Td>
@@ -113,7 +115,9 @@ async function Episodes({ searchParams }: { searchParams: PageProps<"/episodes">
                     <span className="block text-xs text-ink-faint">{e.facilityName}</span>
                   </Td>
                   <Td className="num whitespace-nowrap">{formatJalali(e.startDate)}</Td>
-                  <Td className="num whitespace-nowrap">{e.lastAssessed ? formatJalali(e.lastAssessed) : <span className="text-ink-faint">ندارد</span>}</Td>
+                  {evaluation ? (
+                    <Td className="num whitespace-nowrap">{e.lastAssessed ? formatJalali(e.lastAssessed) : <span className="text-ink-faint">ندارد</span>}</Td>
+                  ) : null}
                   <Td className="num whitespace-nowrap">
                     {e.sessionsPlanned ? (
                       <span title={`${toFaDigits(e.sessionsDone)} جلسه انجام‌شده از ${toFaDigits(e.sessionsPlanned)} نوبت`}>{sessionCount(e.sessionsDone, e.sessionsPlanned)}</span>

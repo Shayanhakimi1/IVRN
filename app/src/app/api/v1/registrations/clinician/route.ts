@@ -11,7 +11,7 @@ export const POST = api(
       userId: result.userId,
       ip: meta.ip,
       userAgent: meta.userAgent,
-      activeOrganizationId: null,
+      activeOrganizationId: result.ownOrganizationId,
     });
     await setSessionCookie(session.token, session.expiresAt);
     return result;
