@@ -60,7 +60,7 @@ export const organizations = pgTable(
     /** Offers physiotherapy and appears as a referral destination. Referring-only clinics: false. */
     acceptsReferrals: boolean("accepts_referrals").notNull().default(true),
     settings: jsonb("settings")
-      .$type<{ slotMinutes?: number; therapistCanEditFees?: boolean; reassessmentIntervalDays?: number; smsReminders?: boolean; smsReferrals?: boolean }>()
+      .$type<{ slotMinutes?: number; therapistCanEditFees?: boolean; reassessmentIntervalDays?: number; smsReminders?: boolean; smsReferrals?: boolean; registeredByClinician?: boolean }>()
       .notNull()
       .default(sql`'{}'::jsonb`),
     ...tracking(),

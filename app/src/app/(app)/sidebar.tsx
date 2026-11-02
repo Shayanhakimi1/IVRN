@@ -75,8 +75,19 @@ export async function Sidebar() {
   const has = (p: Parameters<typeof can>[1]) => can(ctx, p);
   // A referring-only clinic sees its referrals, its profile and its users; nothing clinical.
   const referringCenter = has("referral.create") && !has("patient.read");
-  // Clinical evaluation is held back for the next release: shown, marked, not linked.
+  // Clinical evaluation is held back for the next release: while off, its sections sit at the
+  // bottom of the menu, marked and not linked; when on, each is in its place.
   const evaluation = clinicalEvaluationEnabled();
+  const held = {
+    assessments: has("episode.read") ? [{ href: "/assessments", text: "ارزیابی‌های بالینی", icon: <ClipboardIcon className={ic} /> }] : [],
+    goals: has("episode.read") ? [{ href: "/goals", text: "اهداف درمان", icon: <TargetIcon className={ic} /> }] : [],
+    progress: has("episode.read") ? [{ href: "/progress", text: "روند بهبود", icon: <TrendIcon className={ic} /> }] : [],
+    forms:
+      has("template.manage") || (!evaluation && has("episode.manage"))
+        ? [{ href: "/form-templates", text: "فرم‌ساز و نسخه‌ها", icon: <FormIcon className={ic} /> }]
+        : [],
+    measures: has("template.manage") || has("episode.read") ? [{ href: "/clinical/measures", text: "کاتالوگ معیارها", icon: <HashIcon className={ic} /> }] : [],
+  };
   const groups: NavGroup[] = [
     {
       title: "کار بالینی",
@@ -114,16 +125,7 @@ export async function Sidebar() {
               },
             ]
           : []),
-        ...(has("episode.read")
-          ? [
-              {
-                href: "/assessments",
-                text: "ارزیابی‌های بالینی",
-                icon: <ClipboardIcon className={ic} />,
-                soon: !evaluation,
-              },
-            ]
-          : []),
+        ...(evaluation ? held.assessments : []),
         ...(has("session.schedule") || has("episode.read")
           ? [
               {
@@ -134,26 +136,8 @@ export async function Sidebar() {
               },
             ]
           : []),
-        ...(has("episode.read")
-          ? [
-              {
-                href: "/goals",
-                text: "اهداف درمان",
-                icon: <TargetIcon className={ic} />,
-                soon: !evaluation,
-              },
-            ]
-          : []),
-        ...(has("episode.read")
-          ? [
-              {
-                href: "/progress",
-                text: "روند بهبود",
-                icon: <TrendIcon className={ic} />,
-                soon: !evaluation,
-              },
-            ]
-          : []),
+        ...(evaluation ? held.goals : []),
+        ...(evaluation ? held.progress : []),
         ...(has("report.view")
           ? [
               {
@@ -168,16 +152,7 @@ export async function Sidebar() {
     {
       title: "پیکربندی بالینی",
       items: [
-        ...(has("template.manage") || (!evaluation && has("episode.manage"))
-          ? [
-              {
-                href: "/form-templates",
-                text: "فرم‌ساز و نسخه‌ها",
-                icon: <FormIcon className={ic} />,
-                soon: !evaluation,
-              },
-            ]
-          : []),
+        ...(evaluation ? held.forms : []),
         ...(has("episode.read") || has("template.manage")
           ? [
               {
@@ -187,16 +162,7 @@ export async function Sidebar() {
               },
             ]
           : []),
-        ...(has("template.manage") || has("episode.read")
-          ? [
-              {
-                href: "/clinical/measures",
-                text: "کاتالوگ معیارها",
-                icon: <HashIcon className={ic} />,
-                soon: !evaluation,
-              },
-            ]
-          : []),
+        ...(evaluation ? held.measures : []),
         ...(has("exercise_library.manage") || has("home_exercise.manage")
           ? [
               {
@@ -305,6 +271,10 @@ export async function Sidebar() {
         },
         { href: "/help", text: "راهنما", icon: <InfoIcon className={ic} /> },
       ],
+    },
+    {
+      title: "به‌زودی",
+      items: evaluation ? [] : [...held.assessments, ...held.goals, ...held.progress, ...held.forms, ...held.measures].map((item) => ({ ...item, soon: true })),
     },
   ].filter((g) => g.items.length > 0);
 

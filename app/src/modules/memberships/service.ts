@@ -5,7 +5,7 @@ import { membersWith, notify } from "@/modules/notifications/service";
 import { requireOrg, type AuthContext } from "@/modules/auth/context";
 import { hashPassword } from "@/modules/auth/password";
 import { issuePasswordLink } from "@/modules/auth/passwords";
-import { accountFields } from "@/modules/organizations/service";
+import { accountFields, createOwnCenter, notOwnCenter, ownCenterInput } from "@/modules/organizations/service";
 import { isUniqueViolation } from "@/shared/db/errors";
 import { getDb, type Executor } from "@/shared/db/client";
 import {
@@ -52,12 +52,16 @@ const clinicianProfileFields = z.object({
   trainingCourses: optionalLongText(5000),
 });
 
-export const registerClinicianInput = z.object({
-  account: accountFields,
-  profile: clinicianProfileFields,
-  /** Optional: request membership in an approved center right away. */
-  organizationId: z.uuid().nullish(),
-});
+export const registerClinicianInput = z
+  .object({
+    account: accountFields,
+    profile: clinicianProfileFields,
+    /** Optional: request membership in an approved center right away. */
+    organizationId: z.uuid().nullish(),
+    /** Or: a center that is not in Pet Physio, which the therapist runs as its admin (mobile therapists). */
+    newCenter: ownCenterInput.nullish(),
+  })
+  .refine((v) => !(v.organizationId && v.newCenter), { path: ["organizationId"], message: "یا یک مرکز ثبت‌شده را انتخاب کنید یا نام مرکز تازه را بنویسید." });
 
 /** Approved, active clinic that accepts membership requests. */
 async function assertJoinableOrganization(executor: Executor, organizationId: string) {
@@ -70,6 +74,7 @@ async function assertJoinableOrganization(executor: Executor, organizationId: st
         eq(organizations.approvalStatus, "approved"),
         eq(organizations.status, "active"),
         eq(organizations.kind, "clinic"),
+        notOwnCenter,
       ),
     );
   if (!org) throw errors.notFound();
@@ -78,7 +83,7 @@ async function assertJoinableOrganization(executor: Executor, organizationId: st
 export async function registerClinician(
   raw: unknown,
   meta: { requestId: string; ip: string | null },
-): Promise<{ userId: string; membershipId: string | null }> {
+): Promise<{ userId: string; membershipId: string | null; ownOrganizationId: string | null }> {
   const input = parseInput(registerClinicianInput, raw);
   const passwordHash = await hashPassword(input.account.password);
   try {
@@ -111,16 +116,17 @@ export async function registerClinician(
           href: "/settings/members",
         });
       }
+      const own = input.newCenter ? await createOwnCenter(tx, user.id, input.newCenter, meta) : null;
       await recordAudit(tx, {
         action: "clinician.register",
         actorUserId: user.id,
-        organizationId: input.organizationId ?? null,
+        organizationId: input.organizationId ?? own?.organizationId ?? null,
         entityType: "user",
         entityId: user.id,
         requestId: meta.requestId,
         ip: meta.ip,
       });
-      return { userId: user.id, membershipId };
+      return { userId: user.id, membershipId, ownOrganizationId: own?.organizationId ?? null };
     });
   } catch (e) {
     if (isUniqueViolation(e, "users_username_uq")) throw errors.conflict("USERNAME_TAKEN", "این نام کاربری قبلاً ثبت شده است.", { field: "account.username" });

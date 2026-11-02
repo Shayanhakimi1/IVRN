@@ -15,7 +15,7 @@ import type { Permission } from "@/modules/auth/permissions";
 import { loginInput } from "@/modules/auth/service";
 import { createEpisodeInput, listEpisodesInput, updateEpisodeInput } from "@/modules/episodes/service";
 import { decideMembershipInput, registerClinicianInput } from "@/modules/memberships/service";
-import { decideOrganizationInput, facilityInput, registerOrganizationInput, updateOrganizationInput } from "@/modules/organizations/service";
+import { decideOrganizationInput, facilityInput, ownCenterInput, registerOrganizationInput, updateOrganizationInput } from "@/modules/organizations/service";
 import { createPatientInput, ownerFields, patientFields, searchPatientsInput } from "@/modules/patients/service";
 import { homeExerciseInput, stopHomeExerciseInput } from "@/modules/sessions/home-exercises";
 import {
@@ -26,6 +26,7 @@ import {
   rescheduleSessionInput,
   scheduleSessionInput,
 } from "@/modules/sessions/service";
+import { clinicalEvaluationEnabled, EVALUATION_API_PATHS } from "@/shared/config/features";
 import { DOCUMENT_KINDS } from "@/shared/db/schema/codes";
 
 /**
@@ -59,6 +60,7 @@ export const ENDPOINTS: Endpoint[] = [
   { method: "get", path: "/me", summary: "کاربر فعلی، عضویت‌ها و مجوزها", tag: "auth", access: "session" },
   { method: "post", path: "/me/password", summary: "تغییر رمز (نشست‌های دیگر بسته می‌شوند)", tag: "auth", access: "session", body: changeInput },
   { method: "post", path: "/me/membership-requests", summary: "درخواست عضویت در یک مرکز تأییدشده", tag: "auth", access: "session", body: orgId, status: 201 },
+  { method: "post", path: "/me/own-centers", summary: "ثبت مرکزی که در سامانه نیست (درمانگر سیار یا مستقل)؛ بی‌درنگ فعال و درمانگر مدیر آن", tag: "auth", access: "session", body: ownCenterInput, status: 201 },
   { method: "get", path: "/me/documents", summary: "مدارک من (با لینک‌های زمان‌دار)", tag: "files", access: "session" },
   {
     method: "post",
@@ -76,7 +78,7 @@ export const ENDPOINTS: Endpoint[] = [
 
   // Registration & platform
   { method: "post", path: "/registrations/organization", summary: "ثبت مرکز (در انتظار تأیید)", tag: "registration", access: "public", body: registerOrganizationInput, status: 201 },
-  { method: "post", path: "/registrations/clinician", summary: "ثبت درمانگر و درخواست عضویت", tag: "registration", access: "public", body: registerClinicianInput, status: 201 },
+  { method: "post", path: "/registrations/clinician", summary: "ثبت درمانگر و درخواست عضویت، یا ثبت مرکزی که در سامانه نیست (newCenter)", tag: "registration", access: "public", body: registerClinicianInput, status: 201 },
   { method: "get", path: "/organizations/directory", summary: "فهرست مراکز تأییدشده برای درخواست عضویت", tag: "registration", access: "public" },
   {
     method: "get",
@@ -281,7 +283,10 @@ const ERROR_ENVELOPE = {
 
 export function buildOpenApiDocument(origin: string) {
   const paths: Record<string, Record<string, unknown>> = {};
+  // Held-back APIs (src/shared/config/features.ts) are not described while they answer 404.
+  const evaluation = clinicalEvaluationEnabled();
   for (const e of ENDPOINTS) {
+    if (!evaluation && EVALUATION_API_PATHS.some((re) => re.test(`/api/v1${e.path}`))) continue;
     const params = [...e.path.matchAll(/\{(\w+)\}/g)].map((m) => ({ name: m[1], in: "path", required: true, schema: { type: "string" } }));
     if (e.query) {
       const q = jsonSchema(e.query) as { properties?: Record<string, unknown>; required?: string[] };

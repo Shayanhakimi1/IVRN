@@ -5,8 +5,8 @@ import { membersWith, notify, platformAdmins } from "@/modules/notifications/ser
 import { requireOrg, requirePermission, type AuthContext } from "@/modules/auth/context";
 import { hashPassword, PASSWORD_MIN_LENGTH } from "@/modules/auth/password";
 import { isUniqueViolation } from "@/shared/db/errors";
-import { getDb } from "@/shared/db/client";
-import { facilities, memberships, organizations, users } from "@/shared/db/schema";
+import { getDb, type Executor } from "@/shared/db/client";
+import { clinicianProfiles, facilities, memberships, organizations, users } from "@/shared/db/schema";
 import { ACTIVITY_AREAS, APPROVAL_STATUSES, LICENSE_STATUSES } from "@/shared/db/schema/codes";
 import { AppError, errors } from "@/shared/errors/app-error";
 import {
@@ -130,6 +130,93 @@ export async function registerOrganization(
   }
 }
 
+// ---------------------------------------------------------------------------
+// A center registered by a therapist (mobile or independent therapists)
+// ---------------------------------------------------------------------------
+
+/**
+ * A mobile or independent therapist whose center is not in Pet Physio (and may never register)
+ * names it and works in it right away: the center is approved on creation, the therapist is its
+ * admin with every permission, and it gets a main facility. It stays the therapist's own
+ * workspace: it is not listed for others to join nor offered as a referral destination. The
+ * platform admin is told and can suspend it like any center.
+ */
+export const ownCenterInput = z.object({
+  name: faText(200),
+  city: optionalFaText(100),
+});
+
+/** At most this many own centers per therapist (guards against accidental repeats). */
+export const OWN_CENTER_LIMIT = 5;
+
+/** Not a center registered by a therapist for their own work (see ownCenterInput). */
+export const notOwnCenter = sql`coalesce((${organizations.settings}->>'registeredByClinician')::boolean, false) = false`;
+
+export async function createOwnCenter(
+  tx: Executor,
+  userId: string,
+  raw: unknown,
+  meta: { requestId: string; ip: string | null },
+): Promise<{ organizationId: string }> {
+  const input = parseInput(ownCenterInput, raw);
+  const [{ n }] = await tx
+    .select({ n: count() })
+    .from(organizations)
+    .where(and(eq(organizations.createdBy, userId), sql`(${organizations.settings}->>'registeredByClinician')::boolean`));
+  if (n >= OWN_CENTER_LIMIT) {
+    throw errors.validation([{ field: "newCenter.name", rule: "limit", message: `حداکثر ${OWN_CENTER_LIMIT.toLocaleString("fa-IR")} مرکز می‌توانید خودتان ثبت کنید.` }]);
+  }
+  const [who] = await tx.select({ fullName: users.fullName }).from(users).where(eq(users.id, userId));
+  const now = new Date();
+  const [org] = await tx
+    .insert(organizations)
+    .values({
+      kind: "clinic",
+      name: input.name,
+      city: input.city,
+      approvalStatus: "approved",
+      approvedAt: now,
+      settings: { registeredByClinician: true },
+      createdBy: userId,
+      updatedBy: userId,
+    })
+    .returning({ id: organizations.id });
+  await tx.insert(facilities).values({ organizationId: org.id, code: "main", name: "شعبه اصلی", city: input.city, createdBy: userId });
+  await tx.insert(memberships).values({ organizationId: org.id, userId, roleCode: "org_admin", status: "active", decidedAt: now, createdBy: userId });
+  await recordAudit(tx, {
+    action: "organization.register_own",
+    actorUserId: userId,
+    organizationId: org.id,
+    entityType: "organization",
+    entityId: org.id,
+    requestId: meta.requestId,
+    ip: meta.ip,
+  });
+  await notify(tx, {
+    userIds: await platformAdmins(tx),
+    organizationId: org.id,
+    kind: "organization_registered",
+    title: `مرکز ثبت‌شده توسط درمانگر: ${input.name}`,
+    body: `${who?.fullName ?? ""}${input.city ? ` · ${input.city}` : ""} · بدون نیاز به تأیید فعال شد`,
+    href: "/admin/organizations?status=approved",
+  });
+  return { organizationId: org.id };
+}
+
+/** May this user add their own center (a registered therapist, not the platform admin)? */
+export async function canAddOwnCenter(ctx: AuthContext): Promise<boolean> {
+  if (ctx.isPlatformAdmin) return false;
+  const [profile] = await getDb().select({ userId: clinicianProfiles.userId }).from(clinicianProfiles).where(eq(clinicianProfiles.userId, ctx.userId));
+  return Boolean(profile);
+}
+
+/** A signed-in therapist adds a center that is not in Pet Physio (dashboard «افزودن مرکز»). */
+export async function addOwnCenter(ctx: AuthContext, raw: unknown) {
+  if (ctx.isPlatformAdmin) throw errors.forbidden("مدیر سامانه مرکز ثبت نمی‌کند.");
+  if (!(await canAddOwnCenter(ctx))) throw errors.forbidden("این امکان برای درمانگرانی است که با «ثبت درمانگر» ثبت‌نام کرده‌اند.");
+  return getDb().transaction((tx) => createOwnCenter(tx, ctx.userId, raw, { requestId: ctx.requestId, ip: ctx.ip }));
+}
+
 export const REVIEW_PAGE_SIZE = 20;
 
 /**
@@ -166,6 +253,7 @@ export async function listOrganizationsForReview(ctx: AuthContext, status: strin
       licenseStatus: organizations.licenseStatus,
       activityAreas: organizations.activityAreas,
       acceptsReferrals: organizations.acceptsReferrals,
+      registeredByClinician: sql<boolean>`coalesce((${organizations.settings}->>'registeredByClinician')::boolean, false)`,
       approvalStatus: organizations.approvalStatus,
       createdAt: organizations.createdAt,
       adminUserId: users.id,
@@ -235,7 +323,7 @@ export async function getOrganizationDirectory() {
     .select({ id: organizations.id, name: organizations.name, city: organizations.city })
     .from(organizations)
     .where(
-      and(eq(organizations.approvalStatus, "approved"), eq(organizations.status, "active"), eq(organizations.kind, "clinic")),
+      and(eq(organizations.approvalStatus, "approved"), eq(organizations.status, "active"), eq(organizations.kind, "clinic"), notOwnCenter),
     )
     .orderBy(organizations.name);
 }

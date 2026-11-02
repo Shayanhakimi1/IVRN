@@ -85,10 +85,14 @@ async function Review({ searchParams }: { searchParams: PageProps<"/admin/organi
                 <div>
                   <h2 className="flex flex-wrap items-center gap-2 text-lg font-bold text-ink">
                     {o.name}
-                    <Badge tone={o.acceptsReferrals ? "green" : "purple"}>{o.acceptsReferrals ? "مرکز فیزیوتراپی" : "فقط ارجاع‌دهنده"}</Badge>
+                    {o.registeredByClinician ? (
+                      <Badge tone="amber">ثبت درمانگر سیار یا مستقل</Badge>
+                    ) : (
+                      <Badge tone={o.acceptsReferrals ? "green" : "purple"}>{o.acceptsReferrals ? "مرکز فیزیوتراپی" : "فقط ارجاع‌دهنده"}</Badge>
+                    )}
                   </h2>
                   <p className="text-sm text-ink-muted">
-                    {o.province}، {o.city} · ثبت {formatDateTimeFa(o.createdAt)}
+                    {[o.province, o.city].filter(Boolean).join("، ") || "بدون نشانی"} · ثبت {formatDateTimeFa(o.createdAt)}
                   </p>
                 </div>
                 <StatusBadge tone={TONE[o.approvalStatus as keyof typeof TONE] ?? "neutral"} live={o.approvalStatus === "pending"}>

@@ -8,6 +8,7 @@ import { can, requireOrg, type AuthContext, type OrgContext } from "@/modules/au
 import type { Permission } from "@/modules/auth/permissions";
 import { notify } from "@/modules/notifications/service";
 import { env } from "@/shared/config/env";
+import { clinicalEvaluationEnabled } from "@/shared/config/features";
 import { getDb, type Executor } from "@/shared/db/client";
 import {
   clinicalGoals,
@@ -383,7 +384,7 @@ async function invoicesTable(db: Executor, c: OrgContext, f: Filters): Promise<T
   };
 }
 
-/** The anonymized research set: four linked tables keyed by pseudonymous patient and episode codes. */
+/** The anonymized research set: linked tables keyed by pseudonymous patient and episode codes. */
 async function researchTables(db: Executor, c: OrgContext, f: Filters): Promise<Table[]> {
   const tz = await orgTimeZone(db, c.organizationId);
   const eps = await db
@@ -473,7 +474,7 @@ async function researchTables(db: Executor, c: OrgContext, f: Filters): Promise<
 
   const day = (episodeId: string, iso: string) => dayDiff(byId.get(episodeId)!.start, iso);
   const local = (d: Date) => utcToZoned(d, tz).dateIso;
-  return [
+  const tables: Table[] = [
     {
       name: "دوره‌ها",
       columns: [
@@ -574,7 +575,13 @@ async function researchTables(db: Executor, c: OrgContext, f: Filters): Promise<
       rows: goals.map((g) => [E(g.episodeId), g.code, g.baseline, g.target, g.unit, g.direction, g.status, g.outcome, g.due ? day(g.episodeId, g.due) : null]),
     },
   ];
+  // Measurements and goals belong to clinical evaluation, which is held back (src/shared/config/features.ts).
+  return clinicalEvaluationEnabled() ? tables : tables.filter((t) => !EVALUATION_TABLES.has(t.name));
 }
+
+const EVALUATION_TABLES = new Set(["اندازه‌گیری‌ها", "اهداف"]);
+/** File name of each research table inside the CSV zip. */
+const CSV_NAMES: Record<string, string> = { "دوره‌ها": "episodes", "اندازه‌گیری‌ها": "measurements", "جلسه‌ها": "sessions", "اهداف": "goals" };
 
 async function buildTables(db: Executor, c: OrgContext, kind: ExportKind, f: Filters): Promise<Table[]> {
   switch (kind) {
@@ -638,8 +645,7 @@ export async function createExport(ctx: AuthContext, raw: unknown) {
     mimeType = "text/csv; charset=utf-8";
   } else {
     // Several linked tables as CSV: one file each plus the data dictionary, in a zip.
-    const names = ["episodes", "measurements", "sessions", "goals"];
-    bytes = zip([...tables.map((t, i) => ({ name: `${names[i] ?? `table${i + 1}`}.csv`, data: toCsv(t) })), { name: "dictionary.csv", data: dictionaryCsv(tables) }]);
+    bytes = zip([...tables.map((t, i) => ({ name: `${CSV_NAMES[t.name] ?? `table${i + 1}`}.csv`, data: toCsv(t) })), { name: "dictionary.csv", data: dictionaryCsv(tables) }]);
     fileName = `${base}.zip`;
     mimeType = "application/zip";
   }

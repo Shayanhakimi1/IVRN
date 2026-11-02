@@ -5,6 +5,7 @@ import { EXPORT_TTL_HOURS, exportKinds, listExports } from "@/modules/exports/se
 import { formatDateTimeFa, isoToJalali, toFaDigits } from "@/shared/dates/jalali";
 import { requireUser } from "@/shared/http/guard";
 import { Card, EmptyState, Loading, PageHeader, StatusBadge } from "@/ui/components";
+import { clinicalEvaluationEnabled } from "@/shared/config/features";
 import { ExportForm } from "@/ui/exports/export-form";
 import { DownloadIcon } from "@/ui/icons";
 
@@ -33,7 +34,7 @@ async function Exports() {
         description={`فهرست‌های مرکز برای کار روزمره، و داده‌ی بی‌نام برای پژوهش. فایل فقط برای خود شما و تا ${toFaDigits(EXPORT_TTL_HOURS)} ساعت قابل دریافت است و هر دریافت در ممیزی ثبت می‌شود.`}
       />
       <Card title="ساخت خروجی">
-        <ExportForm kinds={kinds} />
+        <ExportForm kinds={kinds} evaluation={clinicalEvaluationEnabled()} />
       </Card>
       <Card title="خروجی‌های من" description="فایل‌های منقضی‌شده حذف می‌شوند؛ سابقه‌ی ساخت آن‌ها باقی می‌ماند.">
         {list.length === 0 ? (

@@ -14,7 +14,11 @@ const ABOUT: Record<string, string> = {
     "چهار جدول پیوسته (دوره‌ها، اندازه‌گیری‌ها، جلسه‌ها، اهداف) با کد پژوهشی به جای بیمار؛ بدون نام، سرپرست، تلفن، کارکنان، متن آزاد و تاریخ دقیق. زمان به روز از شروع دوره است.",
 };
 
-export function ExportForm({ kinds }: { kinds: { kind: string; title: string }[] }) {
+/** Research set without clinical evaluation (held back): no measurements or goals tables. */
+const RESEARCH_WITHOUT_EVALUATION =
+  "دو جدول پیوسته (دوره‌ها و جلسه‌ها) با کد پژوهشی به جای بیمار؛ بدون نام، سرپرست، تلفن، کارکنان، متن آزاد و تاریخ دقیق. زمان به روز از شروع دوره است.";
+
+export function ExportForm({ kinds, evaluation }: { kinds: { kind: string; title: string }[]; evaluation: boolean }) {
   const [kind, setKind] = useState(kinds[0]?.kind ?? "");
   return (
     <ActionForm action={createExportAction} className="space-y-5">
@@ -31,7 +35,7 @@ export function ExportForm({ kinds }: { kinds: { kind: string; title: string }[]
                 {k.title}
                 {k.kind === "research" ? <ShieldIcon className="size-4 text-info" /> : null}
               </span>
-              <span className="text-xs leading-6 text-ink-muted">{ABOUT[k.kind]}</span>
+              <span className="text-xs leading-6 text-ink-muted">{k.kind === "research" && !evaluation ? RESEARCH_WITHOUT_EVALUATION : ABOUT[k.kind]}</span>
             </label>
           ))}
         </div>
