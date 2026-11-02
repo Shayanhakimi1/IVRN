@@ -6,7 +6,7 @@ import { PromoBanner } from "@/ui/banners";
 import { CalendarIcon, ChartIcon, PawIcon, PulseIcon, ReceiptIcon, ReferralIcon, ShieldIcon } from "@/ui/icons";
 import { BalanceBallDogIllustration, BrandMark, ClinicIllustration, ClipboardIllustration, ReferralIllustration } from "@/ui/illustrations";
 
-/** Drop a real photo at public/hero.webp|jpg|png and the hero uses it instead of the illustration. */
+/** The hero photo (public/hero.webp); without it the hero shows the illustration. */
 const HERO_PHOTO = ["hero.webp", "hero.jpg", "hero.png"].map((f) => `/${f}`).find((f) => existsSync(path.join(process.cwd(), "public", f)));
 
 /** What the product does — each item is a shipped feature, not a promise. */
@@ -91,22 +91,24 @@ export default function Home() {
       <main id="main">
         {/* Hero */}
         {HERO_PHOTO ? (
-          // The photo is a wide banner whose empty, faded side carries the text. It is mirrored so
-          // that side sits on the right, where right-to-left reading starts (the floating cards in
-          // it carry no text, so mirroring changes nothing they say).
+          // Text and photo side by side: in right-to-left the text takes the right column and the
+          // photo the left. On phones the photo comes first, above the text. It floats gently in place.
           <section className="relative isolate overflow-hidden">
-            {/* Wide screens: the photo fills the left 64%, cropped to the therapist, dog and cards (the
-                right of the original, before mirroring), and fades into the page under the text. */}
-            <div aria-hidden className="absolute inset-y-0 left-0 -z-10 hidden w-[64%] xl:block">
-              <Image src={HERO_PHOTO} alt="" fill priority sizes="64vw" className="-scale-x-100 object-cover object-right" />
-              <div className="absolute inset-y-0 right-0 w-2/5 bg-linear-to-l from-surface via-surface/70 to-transparent" />
-            </div>
-            <div className="relative mx-auto max-w-6xl px-5 pb-10 pt-10 xl:flex xl:min-h-[min(40rem,calc(100dvh-4rem))] xl:items-center xl:pb-16 xl:pt-14">
+            <div className="relative mx-auto grid max-w-6xl items-center gap-8 px-5 pb-12 pt-8 lg:min-h-[min(38rem,calc(100dvh-4rem))] lg:grid-cols-[1fr_1.1fr] lg:gap-12 lg:pb-16 lg:pt-12">
               <HeroText />
-            </div>
-            {/* Narrower screens: the photo below the text, cropped to the dog and the therapist. */}
-            <div className="relative mx-5 mb-12 aspect-[4/3] overflow-hidden rounded-[24px] shadow-lift sm:aspect-[16/9] xl:hidden">
-              <Image src={HERO_PHOTO} alt="" fill sizes="100vw" className="-scale-x-100 object-cover object-[78%_center]" />
+              <div className="relative order-first lg:order-none">
+                <div aria-hidden className="hero-shadow absolute inset-x-[12%] -bottom-3 h-8 rounded-[50%] bg-navy-950/25 blur-xl" />
+                <div className="hero-float relative aspect-[3/2] overflow-hidden rounded-[28px] shadow-lift">
+                  <Image
+                    src={HERO_PHOTO}
+                    alt="سگ در تردمیل آبی و گربه روی بالشتک تعادل، کنار توپ و حلقه‌ی تمرین"
+                    fill
+                    priority
+                    sizes="(min-width: 1152px) 600px, (min-width: 1024px) 52vw, 100vw"
+                    className="object-cover"
+                  />
+                </div>
+              </div>
             </div>
           </section>
         ) : (
