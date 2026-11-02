@@ -505,13 +505,13 @@ table {
 .float-soft {
   animation: float-soft 6s ease-in-out infinite alternate;
 }
-/* Landing hero photo: rises and settles in place; its shadow tightens as it lifts. */
+/* Landing hero photo: floats up and down in place; its shadow tightens as it lifts. */
 .hero-float {
-  animation: hero-float 6s ease-in-out infinite;
+  animation: hero-float 3.2s ease-in-out infinite;
   will-change: transform;
 }
 .hero-shadow {
-  animation: hero-shadow 6s ease-in-out infinite;
+  animation: hero-shadow 3.2s ease-in-out infinite;
 }
 .pulse-dot {
   animation: pulse-dot 2.4s ease-in-out infinite;
@@ -561,21 +561,21 @@ table {
 @keyframes hero-float {
   0%,
   100% {
-    transform: translateY(0);
+    transform: translateY(-12px);
   }
   50% {
-    transform: translateY(-14px);
+    transform: translateY(12px);
   }
 }
 @keyframes hero-shadow {
   0%,
   100% {
-    transform: scale(1);
-    opacity: 1;
+    transform: scale(0.84);
+    opacity: 0.55;
   }
   50% {
-    transform: scale(0.86);
-    opacity: 0.6;
+    transform: scale(1);
+    opacity: 1;
   }
 }
 @keyframes pulse-dot {
