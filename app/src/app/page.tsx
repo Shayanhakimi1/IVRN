@@ -5,6 +5,7 @@ import Link from "next/link";
 import { PromoBanner } from "@/ui/banners";
 import { CalendarIcon, ChartIcon, PawIcon, PulseIcon, ReceiptIcon, ReferralIcon, ShieldIcon } from "@/ui/icons";
 import { BalanceBallDogIllustration, BrandMark, ClinicIllustration, ClipboardIllustration, ReferralIllustration } from "@/ui/illustrations";
+import { RevealBoot, ScrollReveal } from "@/ui/scroll-reveal";
 
 /** The hero photo (public/hero.webp); without it the hero shows the illustration. */
 const HERO_PHOTO = ["hero.webp", "hero.jpg", "hero.png"].map((f) => `/${f}`).find((f) => existsSync(path.join(process.cwd(), "public", f)));
@@ -56,6 +57,8 @@ function HeroText() {
 export default function Home() {
   return (
     <div className="min-h-dvh overflow-x-clip bg-surface">
+      <RevealBoot />
+      <ScrollReveal />
       <a href="#main" className="skip-link">
         رفتن به محتوا
       </a>
@@ -130,8 +133,15 @@ export default function Home() {
               const Icon = f.icon;
               const tone = i === 0 ? "border-brand-100 bg-brand-50" : i === 3 ? "border-info/15 bg-info-50" : "border-line-soft bg-white";
               return (
-                <li key={f.title} className={`flex items-center gap-4 rounded-[18px] border p-5 shadow-soft ${tone}`}>
-                  <span className={`grid size-12 shrink-0 place-items-center rounded-[13px] ${i === 3 ? "bg-white text-info" : i === 0 ? "bg-white text-brand-600" : "bg-brand-50 text-brand-600"}`}>
+                <li
+                  key={f.title}
+                  data-reveal="pop"
+                  style={{ ["--d" as string]: i % 3 }}
+                  className={`flex items-center gap-4 rounded-[18px] border p-5 shadow-soft ${tone}`}
+                >
+                  <span
+                    className={`grid size-12 shrink-0 place-items-center rounded-[13px] ${i === 3 ? "bg-white text-info" : i === 0 ? "bg-white text-brand-600" : "bg-brand-50 text-brand-600"}`}
+                  >
                     <Icon className="size-6" />
                   </span>
                   <h3 className="font-extrabold leading-7 text-ink">{f.title}</h3>
@@ -144,16 +154,20 @@ export default function Home() {
         {/* The path of a case */}
         <section id="path" className="scroll-mt-20 border-y border-line-soft bg-white">
           <div className="mx-auto max-w-6xl px-5 py-16 lg:py-20">
-            <div className="max-w-2xl">
+            <div data-reveal className="max-w-2xl">
               <p className="eyebrow">مسیر درمان</p>
               <h2 className="mt-1 text-2xl font-extrabold text-ink sm:text-3xl">از پذیرش تا درمان در یک دوره مشخص</h2>
             </div>
             <ol className="relative mt-12 grid gap-8 md:grid-cols-4 md:gap-6">
-              <span aria-hidden className="absolute inset-x-6 top-6 hidden h-0.5 bg-linear-to-l from-brand-200 via-brand-200 to-amber-400 md:block" />
-              {CASE_PATH.map((step) => {
+              <span
+                aria-hidden
+                data-reveal="line"
+                className="absolute inset-x-6 top-6 hidden h-0.5 bg-linear-to-l from-brand-200 via-brand-200 to-amber-400 md:block"
+              />
+              {CASE_PATH.map((step, i) => {
                 const Icon = step.icon;
                 return (
-                  <li key={step.title} className="relative flex gap-4 md:block">
+                  <li key={step.title} data-reveal style={{ ["--d" as string]: i + 1 }} className="relative flex gap-4 md:block">
                     <span className="relative z-10 grid size-12 shrink-0 place-items-center rounded-2xl bg-white text-brand-600 shadow-soft ring-1 ring-brand-100">
                       <Icon className="size-6" />
                     </span>
@@ -170,37 +184,44 @@ export default function Home() {
 
         {/* Audience banners — different weights on purpose */}
         <section className="mx-auto grid max-w-6xl gap-5 px-5 py-16 lg:grid-cols-2 lg:py-20">
-          <PromoBanner
-            title="مرکز درمانی هستید؟"
-            illustration={<ClinicIllustration className="w-full" />}
-            action={{ href: "/register/organization", label: "ثبت مرکز درمانی" }}
-          >
-            اطلاعات اولیه‌ی کلینیک یا بیمارستان خود را ثبت کنید. پس از تأیید سامانه، درمانگران فیزیوتراپی هم می‌توانند در این بخش تعریف شوند.
-          </PromoBanner>
-          <PromoBanner
-            tone="amber"
-            title="درمانگر یا فیزیوتراپیست مستقل هستید؟"
-            illustration={<ClipboardIllustration className="w-full" />}
-            action={{ href: "/register/clinician", label: "ثبت‌نام درمانگر" }}
-          >
-            اطلاعات پایه‌ی خود را ثبت و محل درمانی خود را انتخاب کنید.
-          </PromoBanner>
-          <PromoBanner
-            tone="plain"
-            className="lg:col-span-2"
-            title="مرکز درمانی هستید که بیمار فیزیوتراپی ارجاع می‌دهد؟"
-            illustration={<ReferralIllustration className="w-full" />}
-            action={{ href: "/register/organization?type=referrer", label: "درخواست ثبت ارجاع‌دهنده" }}
-          >
-            اگر می‌خواهید بیماری را ارجاع دهید، ابتدا اطلاعات مرکز خود را ثبت کنید. پس از تأیید پشتیبان سامانه می‌توانید پرونده‌ی بیمار خود را با عکس‌های تشخیصی
-            رادیولوژی برای مرکز مربوطه ارجاع دهید.
-          </PromoBanner>
+          <div data-reveal="right" className="flex">
+            <PromoBanner
+              className="w-full"
+              title="مرکز درمانی هستید؟"
+              illustration={<ClinicIllustration className="w-full" />}
+              action={{ href: "/register/organization", label: "ثبت مرکز درمانی" }}
+            >
+              اطلاعات اولیه‌ی کلینیک یا بیمارستان خود را ثبت کنید. پس از تأیید سامانه، درمانگران فیزیوتراپی هم می‌توانند در این بخش تعریف شوند.
+            </PromoBanner>
+          </div>
+          <div data-reveal="left" style={{ ["--d" as string]: 1 }} className="flex">
+            <PromoBanner
+              className="w-full"
+              tone="amber"
+              title="درمانگر یا فیزیوتراپیست مستقل هستید؟"
+              illustration={<ClipboardIllustration className="w-full" />}
+              action={{ href: "/register/clinician", label: "ثبت‌نام درمانگر" }}
+            >
+              اطلاعات پایه‌ی خود را ثبت و محل درمانی خود را انتخاب کنید.
+            </PromoBanner>
+          </div>
+          <div data-reveal className="flex lg:col-span-2">
+            <PromoBanner
+              tone="plain"
+              className="w-full"
+              title="مرکز درمانی هستید که بیمار فیزیوتراپی ارجاع می‌دهد؟"
+              illustration={<ReferralIllustration className="w-full" />}
+              action={{ href: "/register/organization?type=referrer", label: "درخواست ثبت ارجاع‌دهنده" }}
+            >
+              اگر می‌خواهید بیماری را ارجاع دهید، ابتدا اطلاعات مرکز خود را ثبت کنید. پس از تأیید پشتیبان سامانه می‌توانید پرونده‌ی بیمار خود را با عکس‌های
+              تشخیصی رادیولوژی برای مرکز مربوطه ارجاع دهید.
+            </PromoBanner>
+          </div>
         </section>
-
       </main>
 
       <footer className="border-t border-line-soft bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-6 text-sm text-ink-muted">
+        <div data-reveal className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-6 text-sm text-ink-muted">
           <span className="flex items-center gap-2">
             <BrandMark className="size-6" />
             پت فیزیو · سامانه مدیریت فیزیوتراپی حیوانات خانگی
