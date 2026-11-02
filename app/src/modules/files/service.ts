@@ -1,7 +1,7 @@
 import { and, count, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { auditFromCtx, recordAudit } from "@/modules/audit/service";
-import { requireOrg, type AuthContext } from "@/modules/auth/context";
+import { requireOrg, requirePermission, type AuthContext } from "@/modules/auth/context";
 import { getDb } from "@/shared/db/client";
 import { files, memberships } from "@/shared/db/schema";
 import { DOCUMENT_KINDS } from "@/shared/db/schema/codes";
@@ -165,6 +165,23 @@ export async function listMemberDocuments(ctx: AuthContext) {
     .orderBy(desc(files.createdAt));
   const byUser = new Map<string, ReturnType<typeof withLinks>>();
   for (const doc of withLinks(rows, c.userId)) {
+    const owner = doc.ownerUserId!;
+    byUser.set(owner, [...(byUser.get(owner) ?? []), doc]);
+  }
+  return byUser;
+}
+
+/** Documents of the given accounts, for the platform admin who approves therapists. */
+export async function listAccountDocuments(ctx: AuthContext, userIds: string[]) {
+  requirePermission(ctx, "platform.account.review");
+  const byUser = new Map<string, ReturnType<typeof withLinks>>();
+  if (userIds.length === 0) return byUser;
+  const rows = await getDb()
+    .select(documentColumns)
+    .from(files)
+    .where(and(eq(files.purpose, "clinician_document"), isNull(files.deletedAt), inArray(files.ownerUserId, userIds)))
+    .orderBy(desc(files.createdAt));
+  for (const doc of withLinks(rows, ctx.userId)) {
     const owner = doc.ownerUserId!;
     byUser.set(owner, [...(byUser.get(owner) ?? []), doc]);
   }

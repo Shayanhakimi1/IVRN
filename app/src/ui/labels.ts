@@ -139,6 +139,7 @@ export const LABELS = {
   permission: {
     "platform.org.approve": "تأیید مراکز درمانی",
     "platform.sms.manage": "مدیریت پیامک‌های سامانه",
+    "platform.account.review": "بررسی حساب‌ها و تأیید درمانگران",
     "org.manage": "مدیریت مشخصات مرکز و شعبه‌ها",
     "member.manage": "مدیریت عضویت و نقش کاربران",
     "owner.read": "مشاهده‌ی سرپرست حیوان",

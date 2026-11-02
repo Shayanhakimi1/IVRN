@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { auditFromCtx, recordAudit } from "@/modules/audit/service";
-import { membersWith, notify } from "@/modules/notifications/service";
+import { membersWith, notify, platformAdmins } from "@/modules/notifications/service";
 import { requireOrg, type AuthContext } from "@/modules/auth/context";
 import { hashPassword } from "@/modules/auth/password";
 import { issuePasswordLink } from "@/modules/auth/passwords";
@@ -98,7 +98,16 @@ export async function registerClinician(
           email: input.account.email,
         })
         .returning({ id: users.id });
+      // The account waits for the platform admin's approval (approval_status defaults to pending).
       await tx.insert(clinicianProfiles).values({ userId: user.id, ...input.profile, createdBy: user.id });
+      await notify(tx, {
+        userIds: await platformAdmins(tx),
+        organizationId: null,
+        kind: "clinician_registered",
+        title: `درمانگر تازه: ${input.account.fullName}`,
+        body: `${input.profile.employmentTypeCode === "mobile" ? "سیار · " : ""}مدارک را بررسی و حساب را تأیید یا رد کنید.`,
+        href: "/admin/accounts",
+      });
       let membershipId: string | null = null;
       if (input.organizationId) {
         await assertJoinableOrganization(tx, input.organizationId);
@@ -186,6 +195,7 @@ export async function listMemberships(ctx: AuthContext, status?: string) {
       degreeCode: clinicianProfiles.degreeCode,
       vetCouncilNumber: clinicianProfiles.vetCouncilNumber,
       employmentTypeCode: clinicianProfiles.employmentTypeCode,
+      clinicianApproval: clinicianProfiles.approvalStatus,
       canDeleteRecords: memberships.canDeleteRecords,
     })
     .from(memberships)

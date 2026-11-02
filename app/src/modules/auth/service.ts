@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, count, eq, gt, isNull, max } from "drizzle-orm";
+import { and, count, eq, gt, isNull, max, or } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "@/modules/audit/service";
 import { env } from "@/shared/config/env";
@@ -101,6 +101,9 @@ export async function resolveSession(token: string | undefined | null): Promise<
   };
 }
 
+/** A therapist who signed up works only once the platform admin approved the account; other users have no profile. */
+const accountApproved = or(isNull(clinicianProfiles.userId), eq(clinicianProfiles.approvalStatus, "approved"));
+
 /** Active, approved membership of a user in an organization (or null). */
 async function findUsableMembership(executor: Executor, userId: string, organizationId: string) {
   const [m] = await executor
@@ -121,6 +124,7 @@ async function findUsableMembership(executor: Executor, userId: string, organiza
         eq(memberships.status, "active"),
         eq(organizations.approvalStatus, "approved"),
         eq(organizations.status, "active"),
+        accountApproved,
       ),
     )
     .limit(1);
@@ -287,12 +291,14 @@ export async function login(
     .select({ organizationId: memberships.organizationId })
     .from(memberships)
     .innerJoin(organizations, eq(organizations.id, memberships.organizationId))
+    .leftJoin(clinicianProfiles, eq(clinicianProfiles.userId, memberships.userId))
     .where(
       and(
         eq(memberships.userId, user.id),
         eq(memberships.status, "active"),
         eq(organizations.approvalStatus, "approved"),
         eq(organizations.status, "active"),
+        accountApproved,
       ),
     )
     .limit(2);
@@ -332,6 +338,10 @@ export async function getMe(ctx: AuthContext) {
     })
     .from(users)
     .where(eq(users.id, ctx.userId));
+  const [profile] = await db
+    .select({ approvalStatus: clinicianProfiles.approvalStatus, approvalNote: clinicianProfiles.approvalNote })
+    .from(clinicianProfiles)
+    .where(eq(clinicianProfiles.userId, ctx.userId));
   const memberRows = await db
     .select({
       membershipId: memberships.id,
@@ -351,6 +361,8 @@ export async function getMe(ctx: AuthContext) {
     roleCode: ctx.roleCode,
     permissions: [...ctx.permissions].sort(),
     memberships: memberRows,
+    /** Therapists who signed up: the platform admin's decision on the account; null for other users. */
+    clinicianApproval: profile ?? null,
   };
 }
 

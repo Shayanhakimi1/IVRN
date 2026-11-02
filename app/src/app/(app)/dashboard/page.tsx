@@ -66,18 +66,30 @@ async function Dashboard() {
 
   // ---- No usable organization yet: explain where the account stands -------------------
   if (!ctx.organizationId) {
-    const usable = me.memberships.filter((m) => m.status === "active" && m.organizationApproval === "approved");
+    // A therapist who signed up works once the platform admin approves the account.
+    const account = me.clinicianApproval?.approvalStatus ?? "approved";
+    const ready = me.memberships.filter((m) => m.status === "active" && m.organizationApproval === "approved");
+    const usable = account === "approved" ? ready : [];
     const pendingOwnOrg = me.memberships.find((m) => m.roleCode === "org_admin" && m.organizationApproval === "pending");
     const pendingMembership = me.memberships.find((m) => m.status === "pending");
-    const choosing = !ctx.isPlatformAdmin && usable.length === 0 && !pendingOwnOrg;
+    const choosing = !ctx.isPlatformAdmin && account !== "rejected" && account !== "suspended" && ready.length === 0 && !pendingOwnOrg;
     const [directory, ownCenter] = choosing ? await Promise.all([getOrganizationDirectory(), canAddOwnCenter(ctx)]) : [[], false];
 
     return (
       <div className="space-y-6">
         <PageHeader
           title={`${greetingFor(hour)}، ${name}`}
-          description={`${today} · ${ctx.isPlatformAdmin ? "مدیریت سامانه: بررسی و تأیید مراکز درمانی" : "حساب شما ساخته شده است"}`}
-          actions={ctx.isPlatformAdmin ? <ButtonLink href="/admin/organizations">بررسی مراکز</ButtonLink> : null}
+          description={`${today} · ${ctx.isPlatformAdmin ? "مدیریت سامانه: بررسی و تأیید مراکز و درمانگران" : "حساب شما ساخته شده است"}`}
+          actions={
+            ctx.isPlatformAdmin ? (
+              <>
+                <ButtonLink href="/admin/accounts" variant="secondary">
+                  حساب‌ها و درمانگران
+                </ButtonLink>
+                <ButtonLink href="/admin/organizations">بررسی مراکز</ButtonLink>
+              </>
+            ) : null
+          }
         />
         {ctx.isPlatformAdmin ? (
           <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -88,7 +100,38 @@ async function Dashboard() {
               tone="amber"
               href="/admin/organizations"
             />
+            <KpiCard
+              label="درمانگران در انتظار تأیید"
+              value={stats.pendingClinicians}
+              icon={<UsersIcon className="size-4.5" />}
+              tone="amber"
+              href="/admin/accounts"
+            />
           </div>
+        ) : null}
+
+        {ctx.isPlatformAdmin && stats.pendingClinicians ? (
+          <NoticeBanner
+            tone="waiting"
+            title={`${fa(stats.pendingClinicians)} درمانگر منتظر تأیید است`}
+            action={{ href: "/admin/accounts", label: "بررسی" }}
+          >
+            مدارک و مشخصات را ببینید. تا تأیید نشوند، به هیچ مرکزی دسترسی ندارند.
+          </NoticeBanner>
+        ) : null}
+
+        {account === "pending" ? (
+          <NoticeBanner tone="waiting" title="حساب درمانگری شما در انتظار تأیید مدیر سامانه است">
+            مشخصات و مدارک شما برای مدیر پت فیزیو فرستاده شد. پس از تأیید، کار در مرکزتان شروع می‌شود و از طریق اعلان خبردار می‌شوید. اگر
+            مدرکی بارگذاری نکرده‌اید، از «حساب کاربری» اضافه کنید تا بررسی زودتر انجام شود.
+          </NoticeBanner>
+        ) : null}
+
+        {account === "rejected" || account === "suspended" ? (
+          <NoticeBanner tone="warning" title={account === "rejected" ? "درخواست ثبت‌نام شما رد شد" : "حساب درمانگری شما تعلیق شده است"}>
+            {me.clinicianApproval?.approvalNote ? `دلیل: ${me.clinicianApproval.approvalNote}. ` : ""}
+            برای پیگیری با مدیر سامانه تماس بگیرید.
+          </NoticeBanner>
         ) : null}
 
         {ctx.isPlatformAdmin && stats.pendingOrganizations ? (
@@ -113,8 +156,8 @@ async function Dashboard() {
           </NoticeBanner>
         ) : null}
 
-        {usable.length > 1 ? (
-          <Card title="انتخاب مرکز" description="در کدام مرکز کار می‌کنید؟">
+        {usable.length > 0 ? (
+          <Card title="انتخاب مرکز" description={usable.length > 1 ? "در کدام مرکز کار می‌کنید؟" : "برای شروع کار وارد مرکز شوید."}>
             <div className="flex flex-wrap gap-2">
               {usable.map((m) => (
                 <form key={m.organizationId} action={switchOrganizationAction}>

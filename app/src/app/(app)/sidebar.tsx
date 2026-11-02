@@ -241,6 +241,16 @@ export async function Sidebar() {
               },
             ]
           : []),
+        ...(has("platform.account.review")
+          ? [
+              {
+                href: "/admin/accounts",
+                text: "حساب‌ها و درمانگران",
+                icon: <UsersIcon className={ic} />,
+                count: counts.pendingClinicians ?? 0,
+              },
+            ]
+          : []),
         ...(has("platform.sms.manage")
           ? [
               {

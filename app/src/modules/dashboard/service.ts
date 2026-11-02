@@ -1,4 +1,5 @@
 import { and, count, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { countPendingClinicians } from "@/modules/accounts/service";
 import { can, type AuthContext } from "@/modules/auth/context";
 import { countOpenReferrals } from "@/modules/referrals/service";
 import { getDb } from "@/shared/db/client";
@@ -12,6 +13,7 @@ export type DashboardStats = {
   patients: number | null;
   pendingMemberships: number | null;
   pendingOrganizations: number | null;
+  pendingClinicians: number | null;
 };
 
 /** Counts for the dashboard banner; each number only when the user may see that data. */
@@ -33,7 +35,7 @@ export async function getDashboardStats(ctx: AuthContext): Promise<DashboardStat
     return r.n;
   };
 
-  const [activeEpisodes, pausedEpisodes, patientCount, pendingMemberships, pendingOrganizations] = await Promise.all([
+  const [activeEpisodes, pausedEpisodes, patientCount, pendingMemberships, pendingOrganizations, pendingClinicians] = await Promise.all([
     org && can(ctx, "episode.read") ? episodeCount("active") : null,
     org && can(ctx, "episode.read") ? episodeCount("paused") : null,
     org && can(ctx, "patient.read")
@@ -57,20 +59,23 @@ export async function getDashboardStats(ctx: AuthContext): Promise<DashboardStat
           .where(eq(organizations.approvalStatus, "pending"))
           .then((r) => r[0].n)
       : null,
+    countPendingClinicians(ctx),
   ]);
 
-  return { activeEpisodes, pausedEpisodes, patients: patientCount, pendingMemberships, pendingOrganizations };
+  return { activeEpisodes, pausedEpisodes, patients: patientCount, pendingMemberships, pendingOrganizations, pendingClinicians };
 }
 
 /** Badge counts for the app shell; null when the user may not see that data. */
-export async function getShellCounts(ctx: AuthContext): Promise<{ pendingMemberships: number | null; openReferrals: number | null }> {
-  const openReferrals = await countOpenReferrals(ctx);
-  if (!ctx.organizationId || !can(ctx, "member.manage")) return { pendingMemberships: null, openReferrals };
+export async function getShellCounts(
+  ctx: AuthContext,
+): Promise<{ pendingMemberships: number | null; openReferrals: number | null; pendingClinicians: number | null }> {
+  const [openReferrals, pendingClinicians] = await Promise.all([countOpenReferrals(ctx), countPendingClinicians(ctx)]);
+  if (!ctx.organizationId || !can(ctx, "member.manage")) return { pendingMemberships: null, openReferrals, pendingClinicians };
   const [r] = await getDb()
     .select({ n: count() })
     .from(memberships)
     .where(and(eq(memberships.organizationId, ctx.organizationId), eq(memberships.status, "pending")));
-  return { pendingMemberships: r.n, openReferrals };
+  return { pendingMemberships: r.n, openReferrals, pendingClinicians };
 }
 
 export type ActivityDay = { date: string; sessions: number; assessments: number };

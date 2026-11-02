@@ -7,6 +7,8 @@ import type { RoleCode } from "@/shared/db/schema/codes";
 export const PERMISSIONS = [
   "platform.org.approve",
   "platform.sms.manage",
+  /** See every account and center, and approve therapists who sign up (owner, 11 آبان ۱۴۰۵). */
+  "platform.account.review",
   "org.manage",
   "member.manage",
   "owner.read",
@@ -152,7 +154,7 @@ export const ROLE_PERMISSIONS: Record<RoleCode, readonly Permission[]> = {
 };
 
 /** Platform administrators get technical permissions only — never clinical access. */
-export const PLATFORM_ADMIN_PERMISSIONS: readonly Permission[] = ["platform.org.approve", "platform.sms.manage"];
+export const PLATFORM_ADMIN_PERMISSIONS: readonly Permission[] = ["platform.org.approve", "platform.sms.manage", "platform.account.review"];
 
 /**
  * A referring-only clinic (it does not offer physiotherapy, `acceptsReferrals = false`) only sends

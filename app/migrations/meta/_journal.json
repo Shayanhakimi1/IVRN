@@ -176,6 +176,13 @@
       "when": 1793393139008,
       "tag": "0024_soft_delete_multi_choice",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1793602301182,
+      "tag": "0025_clinician_approval",
+      "breakpoints": true
     }
   ]
 }
