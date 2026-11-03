@@ -317,13 +317,23 @@ export async function decideOrganization(ctx: AuthContext, organizationId: strin
   });
 }
 
-/** Public directory of approved centers, used by clinicians when requesting membership. */
+/**
+ * Public directory of approved physiotherapy centers, used by clinicians when requesting membership.
+ * Referring-only centers (they send patients, they do not treat them) are kept apart: nobody joins
+ * them as a therapist (owner, 12 آبان ۱۴۰۵).
+ */
 export async function getOrganizationDirectory() {
   return getDb()
     .select({ id: organizations.id, name: organizations.name, city: organizations.city })
     .from(organizations)
     .where(
-      and(eq(organizations.approvalStatus, "approved"), eq(organizations.status, "active"), eq(organizations.kind, "clinic"), notOwnCenter),
+      and(
+        eq(organizations.approvalStatus, "approved"),
+        eq(organizations.status, "active"),
+        eq(organizations.kind, "clinic"),
+        eq(organizations.acceptsReferrals, true),
+        notOwnCenter,
+      ),
     )
     .orderBy(organizations.name);
 }

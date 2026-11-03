@@ -64,7 +64,7 @@ export const registerClinicianInput = z
   })
   .refine((v) => !(v.organizationId && v.newCenter), { path: ["organizationId"], message: "یا یک مرکز ثبت‌شده را انتخاب کنید یا نام مرکز تازه را بنویسید." });
 
-/** Approved, active clinic that accepts membership requests. */
+/** Approved, active physiotherapy clinic that accepts membership requests (never a referring-only center). */
 async function assertJoinableOrganization(executor: Executor, organizationId: string) {
   const [org] = await executor
     .select({ id: organizations.id })
@@ -75,6 +75,7 @@ async function assertJoinableOrganization(executor: Executor, organizationId: st
         eq(organizations.approvalStatus, "approved"),
         eq(organizations.status, "active"),
         eq(organizations.kind, "clinic"),
+        eq(organizations.acceptsReferrals, true),
         notOwnCenter,
       ),
     );

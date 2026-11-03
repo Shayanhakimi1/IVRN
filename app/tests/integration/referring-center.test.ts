@@ -6,11 +6,12 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { AuthContext } from "@/modules/auth/context";
 import { can } from "@/modules/auth/context";
 import { listEpisodes } from "@/modules/episodes/service";
-import { updateCurrentOrganization } from "@/modules/organizations/service";
+import { registerClinician, requestMembership } from "@/modules/memberships/service";
+import { getOrganizationDirectory, updateCurrentOrganization } from "@/modules/organizations/service";
 import { searchPatients } from "@/modules/patients/service";
 import { createReferral, declineReferral, listReferrals } from "@/modules/referrals/service";
 import { AppError } from "@/shared/errors/app-error";
-import { addMember, closeMigrator, contextFor, createOrganization, resetDb } from "../support/fixtures";
+import { addMember, approveClinician, closeMigrator, contextFor, createOrganization, meta, PASSWORD, resetDb } from "../support/fixtures";
 
 const err = async (p: Promise<unknown>) => (await p.then(() => null).catch((e) => e)) as AppError | null;
 
@@ -32,6 +33,21 @@ beforeEach(async () => {
 afterAll(closeMigrator);
 
 describe("referring-only clinic", () => {
+  it("is kept apart: therapists cannot pick it as their physiotherapy center", async () => {
+    const clinicId = clinicAdmin.organizationId!;
+    const directory = (await getOrganizationDirectory()).map((o) => o.id);
+    expect(directory).toContain(centerId);
+    expect(directory).not.toContain(clinicId);
+
+    const signUp = (organizationId: string, username: string, mobile: string) =>
+      registerClinician({ account: { username, password: PASSWORD, fullName: "درمانگر", mobile }, profile: {}, organizationId }, meta());
+    expect((await err(signUp(clinicId, "dr.refer", "09120000021")))?.code).toBe("NOT_FOUND");
+
+    const { userId } = await signUp(centerId, "dr.physio", "09120000022");
+    await approveClinician(userId);
+    expect((await err(requestMembership(await contextFor("dr.physio"), clinicId)))?.code).toBe("NOT_FOUND");
+  });
+
   it("keeps referrals, profile and users; loses everything clinical", async () => {
     expect([...clinicAdmin.permissions].sort()).toEqual(["member.manage", "org.manage", "referral.create"]);
     expect((await err(searchPatients(clinicAdmin, {})))?.code).toBe("FORBIDDEN");
