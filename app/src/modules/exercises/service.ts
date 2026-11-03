@@ -56,7 +56,10 @@ function canSeeLibrary(c: OrgContext) {
 
 async function loadGuide(tx: Executor, c: OrgContext, guideId: string) {
   const id = parseInput(z.uuid(), guideId);
-  const [g] = await tx.select().from(exerciseGuides).where(and(eq(exerciseGuides.id, id), eq(exerciseGuides.organizationId, c.organizationId)));
+  const [g] = await tx
+    .select()
+    .from(exerciseGuides)
+    .where(and(eq(exerciseGuides.id, id), eq(exerciseGuides.organizationId, c.organizationId)));
   if (!g) throw errors.notFound();
   return g;
 }
@@ -66,7 +69,14 @@ type MediaRow = { id: string; guideId: string; fileId: string; kind: string; cap
 async function mediaOf(db: Executor, organizationId: string, guideIds: string[]): Promise<MediaRow[]> {
   if (!guideIds.length) return [];
   return db
-    .select({ id: exerciseGuideMedia.id, guideId: exerciseGuideMedia.guideId, fileId: exerciseGuideMedia.fileId, kind: exerciseGuideMedia.kind, caption: exerciseGuideMedia.caption, mimeType: files.mimeType })
+    .select({
+      id: exerciseGuideMedia.id,
+      guideId: exerciseGuideMedia.guideId,
+      fileId: exerciseGuideMedia.fileId,
+      kind: exerciseGuideMedia.kind,
+      caption: exerciseGuideMedia.caption,
+      mimeType: files.mimeType,
+    })
     .from(exerciseGuideMedia)
     .innerJoin(files, and(eq(files.id, exerciseGuideMedia.fileId), isNull(files.deletedAt)))
     .where(and(eq(exerciseGuideMedia.organizationId, organizationId), inArray(exerciseGuideMedia.guideId, guideIds)))
@@ -90,13 +100,19 @@ export async function listGuides(ctx: AuthContext, options: { includeArchived?: 
       createdBy: exerciseGuides.createdBy,
       updatedAt: exerciseGuides.updatedAt,
       authorName: author.fullName,
-      sourceCenter: sql<string | null>`(select o.name from exercise_guides s join organizations o on o.id = s.organization_id where s.id = ${exerciseGuides.sourceGuideId})`,
+      sourceCenter: sql<
+        string | null
+      >`(select o.name from exercise_guides s join organizations o on o.id = s.organization_id where s.id = ${exerciseGuides.sourceGuideId})`,
     })
     .from(exerciseGuides)
     .leftJoin(author, eq(author.id, exerciseGuides.createdBy))
     .where(and(eq(exerciseGuides.organizationId, c.organizationId), options.includeArchived ? undefined : eq(exerciseGuides.status, "active")))
     .orderBy(asc(exerciseGuides.status), asc(exerciseGuides.title));
-  const media = await mediaOf(db, c.organizationId, guides.map((g) => g.id));
+  const media = await mediaOf(
+    db,
+    c.organizationId,
+    guides.map((g) => g.id),
+  );
   return guides.map((g) => ({
     ...g,
     media: media.filter((m) => m.guideId === g.id).map((m) => ({ ...m, url: exerciseMediaUrl(m.fileId, c.userId) })),
@@ -121,7 +137,10 @@ export async function updateGuide(ctx: AuthContext, guideId: string, raw: unknow
   const input = parseInput(guideInput, raw);
   await getDb().transaction(async (tx) => {
     const g = await loadGuide(tx, c, guideId);
-    await tx.update(exerciseGuides).set({ ...input, updatedAt: new Date(), updatedBy: c.userId }).where(eq(exerciseGuides.id, g.id));
+    await tx
+      .update(exerciseGuides)
+      .set({ ...input, updatedAt: new Date(), updatedBy: c.userId })
+      .where(eq(exerciseGuides.id, g.id));
     await recordAudit(tx, { ...auditFromCtx(c), action: "exercise_guide.update", entityType: "exercise_guide", entityId: g.id });
   });
 }
@@ -132,7 +151,12 @@ export async function setGuideStatus(ctx: AuthContext, guideId: string, status: 
   await getDb().transaction(async (tx) => {
     const g = await loadGuide(tx, c, guideId);
     await tx.update(exerciseGuides).set({ status, updatedAt: new Date(), updatedBy: c.userId }).where(eq(exerciseGuides.id, g.id));
-    await recordAudit(tx, { ...auditFromCtx(c), action: `exercise_guide.${status === "archived" ? "archive" : "restore"}`, entityType: "exercise_guide", entityId: g.id });
+    await recordAudit(tx, {
+      ...auditFromCtx(c),
+      action: `exercise_guide.${status === "archived" ? "archive" : "restore"}`,
+      entityType: "exercise_guide",
+      entityId: g.id,
+    });
   });
 }
 
@@ -156,7 +180,10 @@ export async function addGuideMediaStream(ctx: AuthContext, guideId: string, upl
   const db = getDb();
   await assertUploadAllowed(db, c.organizationId);
   const g = await loadGuide(db, c, guideId);
-  const [{ n }] = await db.select({ n: count() }).from(exerciseGuideMedia).where(and(eq(exerciseGuideMedia.organizationId, c.organizationId), eq(exerciseGuideMedia.guideId, g.id)));
+  const [{ n }] = await db
+    .select({ n: count() })
+    .from(exerciseGuideMedia)
+    .where(and(eq(exerciseGuideMedia.organizationId, c.organizationId), eq(exerciseGuideMedia.guideId, g.id)));
   if (n >= MAX_MEDIA_PER_GUIDE) throw errors.businessRule("TOO_MANY_MEDIA", `هر تمرین حداکثر ${MAX_MEDIA_PER_GUIDE} فیلم یا عکس دارد.`);
   return storeExerciseMediaStream(c, c.organizationId, upload, async (tx, fileId, kind) => {
     await tx.insert(exerciseGuideMedia).values({ organizationId: c.organizationId, guideId: g.id, fileId, kind, caption, sortOrder: n, createdBy: c.userId });
@@ -185,7 +212,10 @@ export async function startGuideUpload(ctx: AuthContext, guideId: string, raw: u
   const db = getDb();
   await assertUploadAllowed(db, c.organizationId);
   const g = await loadGuide(db, c, guideId);
-  const [{ n }] = await db.select({ n: count() }).from(exerciseGuideMedia).where(and(eq(exerciseGuideMedia.organizationId, c.organizationId), eq(exerciseGuideMedia.guideId, g.id)));
+  const [{ n }] = await db
+    .select({ n: count() })
+    .from(exerciseGuideMedia)
+    .where(and(eq(exerciseGuideMedia.organizationId, c.organizationId), eq(exerciseGuideMedia.guideId, g.id)));
   if (n >= MAX_MEDIA_PER_GUIDE) throw errors.businessRule("TOO_MANY_MEDIA", `هر تمرین حداکثر ${MAX_MEDIA_PER_GUIDE} فیلم یا عکس دارد.`);
   await pruneIncoming();
   const meta: IncomingMeta = { userId: c.userId, organizationId: c.organizationId, guideId: g.id, name: input.name, size: input.size, caption: input.caption };
@@ -208,10 +238,12 @@ export async function getUploadProgress(ctx: AuthContext, uploadId: string) {
 
 /** Stores one piece at `offset`; a piece sent twice is accepted once. */
 export async function appendUploadChunk(ctx: AuthContext, uploadId: string, offset: unknown, bytes: Uint8Array) {
-  const { meta } = await ownUpload(ctx, uploadId);
+  await ownUpload(ctx, uploadId);
   const at = parseInput(z.coerce.number().int().min(0), offset);
-  if (bytes.byteLength === 0 || bytes.byteLength > UPLOAD_CHUNK_BYTES * 2) throw errors.validation([{ field: "file", rule: "chunk" }], "تکه‌ی فایل معتبر نیست.");
-  if (at + bytes.byteLength > meta.size) throw exerciseMediaTooLarge();
+  if (bytes.byteLength === 0 || bytes.byteLength > UPLOAD_CHUNK_BYTES * 2)
+    throw errors.validation([{ field: "file", rule: "chunk" }], "تکه‌ی فایل معتبر نیست.");
+  // The size a phone reports for a gallery file is not always what it then reads: only the limit counts.
+  if (at + bytes.byteLength > EXERCISE_MEDIA_MAX_BYTES) throw exerciseMediaTooLarge();
   const received = await appendIncoming(uploadId, at, bytes);
   if (received < 0) {
     const now = await readIncoming<IncomingMeta>(uploadId);
@@ -220,18 +252,27 @@ export async function appendUploadChunk(ctx: AuthContext, uploadId: string, offs
   return { received };
 }
 
-/** All pieces are in: checks the file's real type, records it and adds it to the guide. */
-export async function completeGuideUpload(ctx: AuthContext, uploadId: string) {
+/**
+ * All pieces are in: checks the file's real type, records it and adds it to the guide. `size` is
+ * what the browser actually read (it may differ from the size the phone reported at the start).
+ */
+export async function completeGuideUpload(ctx: AuthContext, uploadId: string, raw: unknown = {}) {
   const { c, meta, received } = await ownUpload(ctx, uploadId);
-  if (received !== meta.size) throw errors.businessRule("UPLOAD_INCOMPLETE", "همه‌ی فایل به سرور نرسیده است؛ بارگذاری را ادامه دهید.");
+  const { size } = parseInput(z.object({ size: z.coerce.number().int().positive().optional() }), raw ?? {});
+  if (received !== (size ?? meta.size)) throw errors.businessRule("UPLOAD_INCOMPLETE", "همه‌ی فایل به سرور نرسیده است؛ بارگذاری را ادامه دهید.");
   const db = getDb();
   try {
     await assertUploadAllowed(db, c.organizationId);
     const g = await loadGuide(db, c, meta.guideId);
-    const [{ n }] = await db.select({ n: count() }).from(exerciseGuideMedia).where(and(eq(exerciseGuideMedia.organizationId, c.organizationId), eq(exerciseGuideMedia.guideId, g.id)));
+    const [{ n }] = await db
+      .select({ n: count() })
+      .from(exerciseGuideMedia)
+      .where(and(eq(exerciseGuideMedia.organizationId, c.organizationId), eq(exerciseGuideMedia.guideId, g.id)));
     if (n >= MAX_MEDIA_PER_GUIDE) throw errors.businessRule("TOO_MANY_MEDIA", `هر تمرین حداکثر ${MAX_MEDIA_PER_GUIDE} فیلم یا عکس دارد.`);
     return await storeExerciseMediaFromIncoming(c, c.organizationId, uploadId, meta.name, async (tx, fileId, kind) => {
-      await tx.insert(exerciseGuideMedia).values({ organizationId: c.organizationId, guideId: g.id, fileId, kind, caption: meta.caption, sortOrder: n, createdBy: c.userId });
+      await tx
+        .insert(exerciseGuideMedia)
+        .values({ organizationId: c.organizationId, guideId: g.id, fileId, kind, caption: meta.caption, sortOrder: n, createdBy: c.userId });
       await tx.update(exerciseGuides).set({ updatedAt: new Date(), updatedBy: c.userId }).where(eq(exerciseGuides.id, g.id));
     });
   } finally {
@@ -250,7 +291,10 @@ export async function addGuideMedia(ctx: AuthContext, guideId: string, upload: U
   const db = getDb();
   await assertUploadAllowed(db, c.organizationId);
   const g = await loadGuide(db, c, guideId);
-  const [{ n }] = await db.select({ n: count() }).from(exerciseGuideMedia).where(and(eq(exerciseGuideMedia.organizationId, c.organizationId), eq(exerciseGuideMedia.guideId, g.id)));
+  const [{ n }] = await db
+    .select({ n: count() })
+    .from(exerciseGuideMedia)
+    .where(and(eq(exerciseGuideMedia.organizationId, c.organizationId), eq(exerciseGuideMedia.guideId, g.id)));
   if (n >= MAX_MEDIA_PER_GUIDE) throw errors.businessRule("TOO_MANY_MEDIA", `هر تمرین حداکثر ${MAX_MEDIA_PER_GUIDE} فیلم یا عکس دارد.`);
   return storeExerciseMedia(c, c.organizationId, upload, async (tx, fileId, kind) => {
     await tx.insert(exerciseGuideMedia).values({ organizationId: c.organizationId, guideId: g.id, fileId, kind, caption, sortOrder: n, createdBy: c.userId });
@@ -262,7 +306,10 @@ export async function removeGuideMedia(ctx: AuthContext, mediaId: string) {
   const c = requireOrg(ctx, "exercise_library.manage");
   const id = parseInput(z.uuid(), mediaId);
   const key = await getDb().transaction(async (tx) => {
-    const [m] = await tx.select().from(exerciseGuideMedia).where(and(eq(exerciseGuideMedia.id, id), eq(exerciseGuideMedia.organizationId, c.organizationId)));
+    const [m] = await tx
+      .select()
+      .from(exerciseGuideMedia)
+      .where(and(eq(exerciseGuideMedia.id, id), eq(exerciseGuideMedia.organizationId, c.organizationId)));
     if (!m) throw errors.notFound();
     await tx.delete(exerciseGuideMedia).where(eq(exerciseGuideMedia.id, id));
     const k = await discardExerciseMedia(tx, m.fileId, c.userId);
@@ -321,7 +368,8 @@ export async function setGuideShared(ctx: AuthContext, guideId: string, shared: 
   if (c.roleCode !== "org_admin") throw errors.forbidden("فقط مدیر مرکز تصمیم می‌گیرد کدام فیلم‌ها به مراکز دیگر نمایش داده شوند.");
   await getDb().transaction(async (tx) => {
     const g = await loadGuide(tx, c, guideId);
-    if (shared && g.sourceGuideId) throw errors.businessRule("NOT_OWN_GUIDE", "این تمرین از مرکز دیگری اضافه شده است؛ فقط تمرین‌های خود مرکز اشتراک‌گذاری می‌شوند.");
+    if (shared && g.sourceGuideId)
+      throw errors.businessRule("NOT_OWN_GUIDE", "این تمرین از مرکز دیگری اضافه شده است؛ فقط تمرین‌های خود مرکز اشتراک‌گذاری می‌شوند.");
     await tx.update(exerciseGuides).set({ shared, updatedAt: new Date(), updatedBy: c.userId }).where(eq(exerciseGuides.id, g.id));
     await recordAudit(tx, { ...auditFromCtx(c), action: `exercise_guide.${shared ? "share" : "unshare"}`, entityType: "exercise_guide", entityId: g.id });
   });
@@ -398,15 +446,38 @@ export async function adoptGuide(ctx: AuthContext, sourceGuideId: string) {
       if (!src) throw errors.notFound();
       const [copy] = await tx
         .insert(exerciseGuides)
-        .values({ organizationId: c.organizationId, title: src.title, description: src.description, sourceGuideId: src.id, createdBy: c.userId, updatedBy: c.userId })
+        .values({
+          organizationId: c.organizationId,
+          title: src.title,
+          description: src.description,
+          sourceGuideId: src.id,
+          createdBy: c.userId,
+          updatedBy: c.userId,
+        })
         .returning({ id: exerciseGuides.id });
       const media = await mediaOf(tx, src.organizationId, [src.id]);
       if (media.length) {
         await tx
           .insert(exerciseGuideMedia)
-          .values(media.map((m, i) => ({ organizationId: c.organizationId, guideId: copy.id, fileId: m.fileId, kind: m.kind, caption: m.caption, sortOrder: i, createdBy: c.userId })));
+          .values(
+            media.map((m, i) => ({
+              organizationId: c.organizationId,
+              guideId: copy.id,
+              fileId: m.fileId,
+              kind: m.kind,
+              caption: m.caption,
+              sortOrder: i,
+              createdBy: c.userId,
+            })),
+          );
       }
-      await recordAudit(tx, { ...auditFromCtx(c), action: "exercise_guide.adopt", entityType: "exercise_guide", entityId: copy.id, metadata: { sourceGuideId: src.id } });
+      await recordAudit(tx, {
+        ...auditFromCtx(c),
+        action: "exercise_guide.adopt",
+        entityType: "exercise_guide",
+        entityId: copy.id,
+        metadata: { sourceGuideId: src.id },
+      });
       return copy;
     });
   } catch (e) {
@@ -424,7 +495,13 @@ export const PLATFORM_GUIDES_PAGE_SIZE = 20;
 export async function listAllGuides(ctx: AuthContext, options: { q?: unknown; page?: unknown } = {}) {
   requirePermission(ctx, "platform.exercise.manage");
   const q = typeof options.q === "string" ? toLatinDigits(options.q).trim().slice(0, 100) : "";
-  const page = z.coerce.number().int().min(1).max(10_000).catch(1).parse(options.page ?? 1);
+  const page = z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10_000)
+    .catch(1)
+    .parse(options.page ?? 1);
   const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
   const db = getDb();
   const author = alias(users, "author");
@@ -477,7 +554,10 @@ export async function platformRemoveMedia(ctx: AuthContext, fileId: string, raw:
   const id = parseInput(z.uuid(), fileId);
   const { reason } = parseInput(platformReason, raw ?? {});
   const key = await getDb().transaction(async (tx) => {
-    const [f] = await tx.select({ organizationId: files.organizationId }).from(files).where(and(eq(files.id, id), eq(files.purpose, "exercise_media"), isNull(files.deletedAt)));
+    const [f] = await tx
+      .select({ organizationId: files.organizationId })
+      .from(files)
+      .where(and(eq(files.id, id), eq(files.purpose, "exercise_media"), isNull(files.deletedAt)));
     if (!f) throw errors.notFound();
     const rows = await tx.delete(exerciseGuideMedia).where(eq(exerciseGuideMedia.fileId, id)).returning({ guideId: exerciseGuideMedia.guideId });
     const k = await discardExerciseMedia(tx, id, ctx.userId);
@@ -506,7 +586,9 @@ export async function platformDeleteGuide(ctx: AuthContext, guideId: string, raw
       .from(exerciseGuides)
       .where(eq(exerciseGuides.id, id));
     if (!g) throw errors.notFound();
-    const fileIds = (await tx.select({ fileId: exerciseGuideMedia.fileId }).from(exerciseGuideMedia).where(eq(exerciseGuideMedia.guideId, g.id))).map((r) => r.fileId);
+    const fileIds = (await tx.select({ fileId: exerciseGuideMedia.fileId }).from(exerciseGuideMedia).where(eq(exerciseGuideMedia.guideId, g.id))).map(
+      (r) => r.fileId,
+    );
     // The same files in copies other centers added go too.
     if (fileIds.length) await tx.delete(exerciseGuideMedia).where(and(inArray(exerciseGuideMedia.fileId, fileIds), ne(exerciseGuideMedia.guideId, g.id)));
     const keys = await dropGuide(tx, g.organizationId, g.id, ctx.userId);
@@ -529,7 +611,11 @@ export async function platformSetShared(ctx: AuthContext, guideId: string, share
   requirePermission(ctx, "platform.exercise.manage");
   const id = parseInput(z.uuid(), guideId);
   await getDb().transaction(async (tx) => {
-    const [g] = await tx.update(exerciseGuides).set({ shared, updatedAt: new Date() }).where(eq(exerciseGuides.id, id)).returning({ organizationId: exerciseGuides.organizationId });
+    const [g] = await tx
+      .update(exerciseGuides)
+      .set({ shared, updatedAt: new Date() })
+      .where(eq(exerciseGuides.id, id))
+      .returning({ organizationId: exerciseGuides.organizationId });
     if (!g) throw errors.notFound();
     await recordAudit(tx, {
       ...auditFromCtx(ctx),
@@ -656,7 +742,13 @@ export async function loadOwnerProgram(token: string) {
     .where(and(eq(ownerProgramLinks.tokenHash, hashToken(token)), isNull(ownerProgramLinks.revokedAt)));
   if (!link) return null;
   const [info] = await db
-    .select({ orgName: organizations.name, orgPhone: organizations.phone, tz: organizations.timezone, petName: patients.name, status: rehabilitationEpisodes.status })
+    .select({
+      orgName: organizations.name,
+      orgPhone: organizations.phone,
+      tz: organizations.timezone,
+      petName: patients.name,
+      status: rehabilitationEpisodes.status,
+    })
     .from(rehabilitationEpisodes)
     .innerJoin(patients, eq(patients.id, rehabilitationEpisodes.patientId))
     .innerJoin(organizations, eq(organizations.id, rehabilitationEpisodes.organizationId))
@@ -680,15 +772,32 @@ export async function loadOwnerProgram(token: string) {
     })
     .from(homeExercisePrescriptions)
     .leftJoin(exerciseGuides, eq(exerciseGuides.id, homeExercisePrescriptions.guideId))
-    .where(and(eq(homeExercisePrescriptions.organizationId, link.organizationId), eq(homeExercisePrescriptions.episodeId, link.episodeId), eq(homeExercisePrescriptions.status, "active")))
+    .where(
+      and(
+        eq(homeExercisePrescriptions.organizationId, link.organizationId),
+        eq(homeExercisePrescriptions.episodeId, link.episodeId),
+        eq(homeExercisePrescriptions.status, "active"),
+      ),
+    )
     .orderBy(desc(homeExercisePrescriptions.startDate));
-  const media = await mediaOf(db, link.organizationId, exercises.map((x) => x.guideId).filter((g): g is string => Boolean(g)));
+  const media = await mediaOf(
+    db,
+    link.organizationId,
+    exercises.map((x) => x.guideId).filter((g): g is string => Boolean(g)),
+  );
   const therapist = alias(users, "therapist");
   const upcoming = await db
     .select({ start: treatmentSessions.scheduledStart, end: treatmentSessions.scheduledEnd, therapistName: therapist.fullName })
     .from(treatmentSessions)
     .innerJoin(therapist, eq(therapist.id, treatmentSessions.therapistId))
-    .where(and(eq(treatmentSessions.organizationId, link.organizationId), eq(treatmentSessions.episodeId, link.episodeId), eq(treatmentSessions.status, "scheduled"), gte(treatmentSessions.scheduledStart, new Date())))
+    .where(
+      and(
+        eq(treatmentSessions.organizationId, link.organizationId),
+        eq(treatmentSessions.episodeId, link.episodeId),
+        eq(treatmentSessions.status, "scheduled"),
+        gte(treatmentSessions.scheduledStart, new Date()),
+      ),
+    )
     .orderBy(asc(treatmentSessions.scheduledStart))
     .limit(6);
   await db.update(ownerProgramLinks).set({ lastOpenedAt: new Date() }).where(eq(ownerProgramLinks.id, link.id));
@@ -700,7 +809,9 @@ export async function loadOwnerProgram(token: string) {
     discharged: info.status === "discharged",
     exercises: exercises.map((x) => ({
       ...x,
-      media: media.filter((m) => m.guideId === x.guideId).map((m) => ({ id: m.id, kind: m.kind, caption: m.caption, mimeType: m.mimeType, url: exerciseMediaUrl(m.fileId, link.id, OWNER_MEDIA_TTL) })),
+      media: media
+        .filter((m) => m.guideId === x.guideId)
+        .map((m) => ({ id: m.id, kind: m.kind, caption: m.caption, mimeType: m.mimeType, url: exerciseMediaUrl(m.fileId, link.id, OWNER_MEDIA_TTL) })),
     })),
     upcoming: upcoming.map((u) => {
       const s = utcToZoned(u.start, tz);

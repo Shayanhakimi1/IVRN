@@ -113,8 +113,55 @@ async function call<T>(method: string, url: string, body?: BodyInit, contentType
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const UNREADABLE =
-  "گوشی اجازه‌ی خواندن این فایل را نمی‌دهد. اگر فیلم در Google Photos یا فضای ابری است، اول آن را روی خود گوشی ذخیره (دانلود) کنید و دوباره انتخاب کنید.";
+const unreadable = (e: unknown) =>
+  `مرورگر گوشی نتوانست این فایل را بخواند. فایل را یک بار دیگر انتخاب کنید؛ اگر تکرار شد، فیلم را از برنامه‌ی «فایل‌ها» (Files) گوشی انتخاب کنید، نه از گالری. (${e instanceof Error ? e.name : "read"})`;
+
+/**
+ * Reads the file from start to end, in pieces of `size` bytes, skipping what the server already
+ * has. Reading in order works for every phone gallery; jumping to an offset (slice) does not:
+ * some Android galleries hand the browser a file that can only be read from the beginning.
+ */
+async function* readPieces(file: File, size: number, skip: number): AsyncGenerator<Uint8Array> {
+  let reader: ReadableStreamDefaultReader<Uint8Array>;
+  try {
+    reader = file.stream().getReader();
+  } catch (e) {
+    throw new UploadFailure(unreadable(e));
+  }
+  const buf = new Uint8Array(size);
+  let fill = 0;
+  let pos = 0;
+  for (;;) {
+    let r: ReadableStreamReadResult<Uint8Array>;
+    try {
+      r = await reader.read();
+    } catch (e) {
+      throw new UploadFailure(unreadable(e));
+    }
+    if (r.done) break;
+    let chunk = r.value;
+    if (pos + chunk.byteLength <= skip) {
+      pos += chunk.byteLength;
+      continue;
+    }
+    if (pos < skip) {
+      chunk = chunk.subarray(skip - pos);
+      pos = skip;
+    }
+    while (chunk.byteLength) {
+      const take = Math.min(size - fill, chunk.byteLength);
+      buf.set(chunk.subarray(0, take), fill);
+      fill += take;
+      pos += take;
+      chunk = chunk.subarray(take);
+      if (fill === size) {
+        yield buf.slice(0, fill);
+        fill = 0;
+      }
+    }
+  }
+  if (fill) yield buf.slice(0, fill);
+}
 
 /**
  * Upload of a training video or photo, in small pieces: a phone on mobile data often loses the
@@ -146,7 +193,7 @@ export function UploadMediaForm({ guideId, maxMb }: { guideId: string; maxMb: nu
   }
 
   /** Sends one piece, retrying a lost connection; returns how much the server now has. */
-  async function sendPiece(uploadId: string, offset: number, piece: ArrayBuffer): Promise<number> {
+  async function sendPiece(uploadId: string, offset: number, piece: Uint8Array<ArrayBuffer>): Promise<number> {
     for (let attempt = 1; ; attempt++) {
       try {
         return (await call<{ received: number }>("PUT", `/api/v1/media-uploads/${uploadId}?offset=${offset}`, piece, "application/octet-stream")).received;
@@ -195,18 +242,17 @@ export function UploadMediaForm({ guideId, maxMb }: { guideId: string; maxMb: nu
         offset = 0;
       }
       pendingUpload.current = job;
-      while (offset < file.size) {
-        setProgress(Math.floor((offset / file.size) * 100));
-        let piece: ArrayBuffer;
-        try {
-          piece = await file.slice(offset, Math.min(offset + job.chunkSize, file.size)).arrayBuffer();
-        } catch {
-          throw new UploadFailure(UNREADABLE);
-        }
-        offset = await sendPiece(job.uploadId, offset, piece);
+      setProgress(Math.floor((offset / file.size) * 100));
+      for await (const piece of readPieces(file, job.chunkSize, offset)) {
+        const received = await sendPiece(job.uploadId, offset, piece as Uint8Array<ArrayBuffer>);
+        // Out of step with the server: stop here; «بارگذاری» again continues from what it has.
+        if (received !== offset + piece.byteLength) throw new Error("resync");
+        offset = received;
+        setProgress(Math.min(99, Math.floor((offset / file.size) * 100)));
       }
       setProgress(100);
-      await call("POST", `/api/v1/media-uploads/${job.uploadId}/complete`, undefined, undefined, 180_000);
+      // The size the phone reported can differ from what it actually gave; the server keeps what arrived.
+      await call("POST", `/api/v1/media-uploads/${job.uploadId}/complete`, JSON.stringify({ size: offset }), "application/json", 180_000);
       pendingUpload.current = null;
       toast("success", file.type.startsWith("image/") ? "عکس بارگذاری شد." : "فیلم بارگذاری شد.");
       setFile(null);

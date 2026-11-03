@@ -111,12 +111,19 @@ describe("uploading training videos", () => {
     expect(listed.media.map((m) => m.caption)).toEqual(["از روبه‌رو"]);
     expect((await err(getUploadProgress(clinA, uploadId)))?.code).toBe("NOT_FOUND");
 
+    // The phone reported one size and gave a little less: what arrived is kept.
+    const short = await startGuideUpload(clinA, g.id, { name: "inshot.mp4", size: 3000 });
+    await appendUploadChunk(clinA, short.uploadId, 0, bytes.subarray(0, 2500));
+    expect((await err(completeGuideUpload(clinA, short.uploadId)))?.code).toBe("BUSINESS_RULE");
+    expect((await completeGuideUpload(clinA, short.uploadId, { size: 2500 })).kind).toBe("video");
+    expect((await listGuides(clinA))[0].media).toHaveLength(2);
+
     // Not a video or photo: refused when complete, nothing kept.
     const junk = new Uint8Array(1024).fill(7);
     const bad = await startGuideUpload(clinA, g.id, { name: "x.mp4", size: junk.length });
     await appendUploadChunk(clinA, bad.uploadId, 0, junk);
     expect((await err(completeGuideUpload(clinA, bad.uploadId)))?.code).toBe("VALIDATION_ERROR");
-    expect((await listGuides(clinA))[0].media).toHaveLength(1);
+    expect((await listGuides(clinA))[0].media).toHaveLength(2);
   });
 
   it("the platform admin decides which centers may upload", async () => {
