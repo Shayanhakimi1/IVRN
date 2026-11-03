@@ -44,7 +44,12 @@ export function MediaView({ m }: { m: GuideMedia }) {
 function SmallSubmit({ children, variant = "secondary" }: { children: string; variant?: "secondary" | "danger" }) {
   const { pending } = useFormCtx();
   return (
-    <button type="submit" disabled={pending} aria-busy={pending || undefined} className={`btn ${variant === "danger" ? "btn-ghost-danger" : "btn-secondary"} min-h-8 px-3 text-xs`}>
+    <button
+      type="submit"
+      disabled={pending}
+      aria-busy={pending || undefined}
+      className={`btn ${variant === "danger" ? "btn-ghost-danger" : "btn-secondary"} min-h-8 px-3 text-xs`}
+    >
       {children}
     </button>
   );
@@ -79,10 +84,43 @@ export function EditGuideForm({ id, title, description }: { id: string; title: s
 const ACCEPT = "video/mp4,video/quicktime,video/webm,image/png,image/jpeg,image/webp,.mp4,.mov,.webm,.png,.jpg,.jpeg,.webp";
 const ACCEPTED_EXT = /\.(mp4|m4v|mov|webm|png|jpe?g|webp)$/i;
 
+type ApiError = { error?: { message?: string; details?: { message?: string; received?: number }[] | { received?: number } } };
+
+class UploadFailure extends Error {
+  constructor(
+    message: string,
+    readonly received?: number,
+  ) {
+    super(message);
+  }
+}
+
+/** One API call; throws UploadFailure with the server's message, or a network error. */
+async function call<T>(method: string, url: string, body?: BodyInit, contentType?: string, timeoutMs = 90_000): Promise<T> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { method, body, headers: contentType ? { "content-type": contentType } : undefined, signal: abort.signal });
+    const json = (await res.json().catch(() => ({}))) as ApiError & { data?: T };
+    if (res.ok) return json.data as T;
+    const d = json.error?.details;
+    const fieldMessage = Array.isArray(d) ? d.find((x) => x.message)?.message : undefined;
+    const received = !Array.isArray(d) ? d?.received : undefined;
+    throw new UploadFailure(fieldMessage ?? json.error?.message ?? "بارگذاری انجام نشد.", received);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const UNREADABLE =
+  "گوشی اجازه‌ی خواندن این فایل را نمی‌دهد. اگر فیلم در Google Photos یا فضای ابری است، اول آن را روی خود گوشی ذخیره (دانلود) کنید و دوباره انتخاب کنید.";
+
 /**
- * Upload of a training video or photo. The file goes as the request body to a route that writes
- * it to disk as it arrives (phone videos are large), with a progress bar; size and type are
- * checked here first, and again on the server from the file's own bytes.
+ * Upload of a training video or photo, in small pieces: a phone on mobile data often loses the
+ * connection during a long upload, so each piece is retried on its own and a stopped upload
+ * continues from where it stopped. Size and type are checked here first, and again on the server
+ * from the file's own bytes.
  */
 export function UploadMediaForm({ guideId, maxMb }: { guideId: string; maxMb: number }) {
   const router = useRouter();
@@ -91,49 +129,100 @@ export function UploadMediaForm({ guideId, maxMb }: { guideId: string; maxMb: nu
   const [caption, setCaption] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // An upload stopped by a lost connection continues with the same file.
+  const pendingUpload = useRef<{ fileKey: string; uploadId: string; chunkSize: number } | null>(null);
 
   function choose(f: File | null) {
     setError(null);
+    pendingUpload.current = null;
     if (f && f.size > maxMb * 1024 * 1024) {
-      setError(`حجم این فایل ${toFaDigits((f.size / 1024 / 1024).toFixed(0))} مگابایت است؛ حداکثر ${toFaDigits(maxMb)} مگابایت مجاز است. فیلم را کوتاه‌تر کنید یا با کیفیت پایین‌تر بگیرید.`);
+      setError(
+        `حجم این فایل ${toFaDigits((f.size / 1024 / 1024).toFixed(0))} مگابایت است؛ حداکثر ${toFaDigits(maxMb)} مگابایت مجاز است. فیلم را کوتاه‌تر کنید یا با کیفیت پایین‌تر بگیرید.`,
+      );
     } else if (f && !(f.type.startsWith("video/") || f.type.startsWith("image/") || ACCEPTED_EXT.test(f.name))) {
       setError("نوع فایل پذیرفته نیست؛ فیلم MP4، MOV یا WebM، یا عکس JPG، PNG، WebP انتخاب کنید.");
     }
     setFile(f);
   }
 
-  function upload() {
-    if (!file) return setError("فایلی انتخاب نشده است.");
-    if (error) return;
-    const params = new URLSearchParams({ name: file.name, ...(caption.trim() ? { caption: caption.trim() } : {}) });
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `/api/v1/exercise-guides/${guideId}/media?${params}`);
-    xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
-    xhr.upload.onprogress = (e) => e.lengthComputable && setProgress(Math.round((e.loaded / e.total) * 100));
-    xhr.onload = () => {
-      setProgress(null);
-      if (xhr.status >= 200 && xhr.status < 300) {
-        toast("success", file.type.startsWith("image/") ? "عکس بارگذاری شد." : "فیلم بارگذاری شد.");
-        setFile(null);
-        setCaption("");
-        if (input.current) input.current.value = "";
-        router.refresh();
-        return;
-      }
-      let message = xhr.status === 413 ? `حجم فایل بیش از حد مجاز است (حداکثر ${toFaDigits(maxMb)} مگابایت).` : "بارگذاری انجام نشد. دوباره تلاش کنید.";
+  /** Sends one piece, retrying a lost connection; returns how much the server now has. */
+  async function sendPiece(uploadId: string, offset: number, piece: ArrayBuffer): Promise<number> {
+    for (let attempt = 1; ; attempt++) {
       try {
-        const body = JSON.parse(xhr.responseText) as { error?: { message?: string; details?: { message?: string }[] } };
-        message = body.error?.details?.find((d) => d.message)?.message ?? body.error?.message ?? message;
-      } catch {}
-      setError(message);
-    };
-    xhr.onerror = () => {
-      setProgress(null);
-      setError("ارتباط با سرور قطع شد. اینترنت را بررسی کنید و دوباره بارگذاری کنید.");
-    };
+        return (await call<{ received: number }>("PUT", `/api/v1/media-uploads/${uploadId}?offset=${offset}`, piece, "application/octet-stream")).received;
+      } catch (e) {
+        // The server has a different amount (a reply was lost): continue from there.
+        if (e instanceof UploadFailure && e.received !== undefined) return e.received;
+        if (e instanceof UploadFailure || attempt >= 8) throw e;
+        await sleep(Math.min(1000 * 2 ** (attempt - 1), 15_000));
+        try {
+          return await syncedOffset(uploadId, offset, piece.byteLength);
+        } catch {
+          // Still offline: try the piece again.
+        }
+      }
+    }
+  }
+
+  /** After a lost reply: if the piece did arrive, move on; otherwise send it again. */
+  async function syncedOffset(uploadId: string, offset: number, length: number): Promise<number> {
+    const { received } = await call<{ received: number }>("GET", `/api/v1/media-uploads/${uploadId}`);
+    if (received >= offset + length) return received;
+    throw new Error("piece missing");
+  }
+
+  async function upload() {
+    if (!file) return setError("فایلی انتخاب نشده است.");
+    if (error && !pendingUpload.current) return;
     setError(null);
     setProgress(0);
-    xhr.send(file);
+    const fileKey = `${file.name}:${file.size}:${file.lastModified}`;
+    try {
+      let job = pendingUpload.current?.fileKey === fileKey ? pendingUpload.current : null;
+      let offset = 0;
+      if (job) {
+        offset = (await call<{ received: number }>("GET", `/api/v1/media-uploads/${job.uploadId}`).catch(() => null))?.received ?? -1;
+        if (offset < 0) job = null;
+      }
+      if (!job) {
+        const started = await call<{ uploadId: string; chunkSize: number }>(
+          "POST",
+          `/api/v1/exercise-guides/${guideId}/uploads`,
+          JSON.stringify({ name: file.name, size: file.size, caption: caption.trim() || undefined }),
+          "application/json",
+        );
+        job = { fileKey, uploadId: started.uploadId, chunkSize: started.chunkSize };
+        offset = 0;
+      }
+      pendingUpload.current = job;
+      while (offset < file.size) {
+        setProgress(Math.floor((offset / file.size) * 100));
+        let piece: ArrayBuffer;
+        try {
+          piece = await file.slice(offset, Math.min(offset + job.chunkSize, file.size)).arrayBuffer();
+        } catch {
+          throw new UploadFailure(UNREADABLE);
+        }
+        offset = await sendPiece(job.uploadId, offset, piece);
+      }
+      setProgress(100);
+      await call("POST", `/api/v1/media-uploads/${job.uploadId}/complete`, undefined, undefined, 180_000);
+      pendingUpload.current = null;
+      toast("success", file.type.startsWith("image/") ? "عکس بارگذاری شد." : "فیلم بارگذاری شد.");
+      setFile(null);
+      setCaption("");
+      if (input.current) input.current.value = "";
+      router.refresh();
+    } catch (e) {
+      if (e instanceof UploadFailure) {
+        pendingUpload.current = null;
+        setError(e.message);
+      } else {
+        setError("اینترنت چند بار قطع شد و بارگذاری متوقف شد. وقتی اتصال برقرار شد، دوباره «بارگذاری» را بزنید تا از همان‌جا ادامه دهد.");
+      }
+    } finally {
+      setProgress(null);
+    }
   }
 
   const busy = progress !== null;
@@ -206,7 +295,8 @@ export function DeleteGuideForm({ guideId }: { guideId: string }) {
       <summary className="cursor-pointer list-none text-sm font-semibold text-danger hover:underline">حذف تمرین</summary>
       <ActionForm action={deleteGuideAction.bind(null, guideId)} className="mt-3 space-y-3 rounded-xl bg-surface p-3 ring-1 ring-line-soft">
         <p className="text-sm leading-7 text-ink-muted">
-          تمرین با همه‌ی فیلم‌ها و عکس‌هایش حذف می‌شود. تمرین‌هایی که با آن تجویز شده‌اند می‌مانند، ولی دیگر فیلم ندارند. اگر فقط نمی‌خواهید در فهرست باشد، «بایگانی» را بزنید.
+          تمرین با همه‌ی فیلم‌ها و عکس‌هایش حذف می‌شود. تمرین‌هایی که با آن تجویز شده‌اند می‌مانند، ولی دیگر فیلم ندارند. اگر فقط نمی‌خواهید در فهرست باشد،
+          «بایگانی» را بزنید.
         </p>
         <ConfirmCheck>این تمرین و فایل‌هایش حذف شود.</ConfirmCheck>
         <SubmitButton variant="danger">حذف تمرین</SubmitButton>

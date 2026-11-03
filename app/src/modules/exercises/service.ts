@@ -5,7 +5,16 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { auditFromCtx, recordAudit } from "@/modules/audit/service";
 import { can, canAccessFacility, requireOrg, requirePermission, type AuthContext, type OrgContext } from "@/modules/auth/context";
-import { discardExerciseMedia, exerciseMediaUrl, storeExerciseMedia, storeExerciseMediaStream, type Upload } from "@/modules/files/service";
+import {
+  discardExerciseMedia,
+  EXERCISE_MEDIA_MAX_BYTES,
+  exerciseMediaTooLarge,
+  exerciseMediaUrl,
+  storeExerciseMedia,
+  storeExerciseMediaFromIncoming,
+  storeExerciseMediaStream,
+  type Upload,
+} from "@/modules/files/service";
 import { env } from "@/shared/config/env";
 import { isUniqueViolation } from "@/shared/db/errors";
 import { getDb, type Executor } from "@/shared/db/client";
@@ -23,7 +32,7 @@ import {
 } from "@/shared/db/schema";
 import { utcToZoned } from "@/shared/dates/zoned";
 import { errors } from "@/shared/errors/app-error";
-import { removeBytes } from "@/shared/storage/local";
+import { appendIncoming, dropIncoming, pruneIncoming, readIncoming, removeBytes, startIncoming } from "@/shared/storage/local";
 import { faText, optionalFaText, optionalLongText, parseInput, toLatinDigits } from "@/shared/validation/text";
 
 // «فیلم‌های آموزشی» and the owner's program link (owner's request, 1 آبان 1405): the center
@@ -153,6 +162,86 @@ export async function addGuideMediaStream(ctx: AuthContext, guideId: string, upl
     await tx.insert(exerciseGuideMedia).values({ organizationId: c.organizationId, guideId: g.id, fileId, kind, caption, sortOrder: n, createdBy: c.userId });
     await tx.update(exerciseGuides).set({ updatedAt: new Date(), updatedBy: c.userId }).where(eq(exerciseGuides.id, g.id));
   });
+}
+
+// Uploads in pieces (owner, 12 آبان ۱۴۰۵): phones on mobile data lose the connection during a long
+// upload, so the browser sends the file in small chunks and retries only the chunk that failed.
+
+/** Size of each piece the browser sends. */
+export const UPLOAD_CHUNK_BYTES = 2 * 1024 * 1024;
+
+type IncomingMeta = { userId: string; organizationId: string; guideId: string; name: string; size: number; caption: string | null };
+
+export const startUploadInput = z.object({
+  name: z.string().trim().min(1).max(300),
+  size: z.coerce.number().int().positive(),
+  caption: optionalFaText(300),
+});
+
+export async function startGuideUpload(ctx: AuthContext, guideId: string, raw: unknown) {
+  const c = requireOrg(ctx, "exercise_library.manage");
+  const input = parseInput(startUploadInput, raw);
+  if (input.size > EXERCISE_MEDIA_MAX_BYTES) throw exerciseMediaTooLarge();
+  const db = getDb();
+  await assertUploadAllowed(db, c.organizationId);
+  const g = await loadGuide(db, c, guideId);
+  const [{ n }] = await db.select({ n: count() }).from(exerciseGuideMedia).where(and(eq(exerciseGuideMedia.organizationId, c.organizationId), eq(exerciseGuideMedia.guideId, g.id)));
+  if (n >= MAX_MEDIA_PER_GUIDE) throw errors.businessRule("TOO_MANY_MEDIA", `هر تمرین حداکثر ${MAX_MEDIA_PER_GUIDE} فیلم یا عکس دارد.`);
+  await pruneIncoming();
+  const meta: IncomingMeta = { userId: c.userId, organizationId: c.organizationId, guideId: g.id, name: input.name, size: input.size, caption: input.caption };
+  const uploadId = await startIncoming(meta);
+  return { uploadId, chunkSize: UPLOAD_CHUNK_BYTES, received: 0 };
+}
+
+async function ownUpload(ctx: AuthContext, uploadId: string) {
+  const c = requireOrg(ctx, "exercise_library.manage");
+  const found = await readIncoming<IncomingMeta>(uploadId);
+  if (!found || found.meta.userId !== c.userId || found.meta.organizationId !== c.organizationId) throw errors.notFound();
+  return { c, ...found };
+}
+
+/** How much of an upload the server already has (to resume after a lost connection). */
+export async function getUploadProgress(ctx: AuthContext, uploadId: string) {
+  const { received, meta } = await ownUpload(ctx, uploadId);
+  return { received, size: meta.size };
+}
+
+/** Stores one piece at `offset`; a piece sent twice is accepted once. */
+export async function appendUploadChunk(ctx: AuthContext, uploadId: string, offset: unknown, bytes: Uint8Array) {
+  const { meta } = await ownUpload(ctx, uploadId);
+  const at = parseInput(z.coerce.number().int().min(0), offset);
+  if (bytes.byteLength === 0 || bytes.byteLength > UPLOAD_CHUNK_BYTES * 2) throw errors.validation([{ field: "file", rule: "chunk" }], "تکه‌ی فایل معتبر نیست.");
+  if (at + bytes.byteLength > meta.size) throw exerciseMediaTooLarge();
+  const received = await appendIncoming(uploadId, at, bytes);
+  if (received < 0) {
+    const now = await readIncoming<IncomingMeta>(uploadId);
+    throw errors.conflict("UPLOAD_OFFSET", "ترتیب تکه‌های فایل به هم خورد؛ از جای درست ادامه می‌دهیم.", { received: now?.received ?? 0 });
+  }
+  return { received };
+}
+
+/** All pieces are in: checks the file's real type, records it and adds it to the guide. */
+export async function completeGuideUpload(ctx: AuthContext, uploadId: string) {
+  const { c, meta, received } = await ownUpload(ctx, uploadId);
+  if (received !== meta.size) throw errors.businessRule("UPLOAD_INCOMPLETE", "همه‌ی فایل به سرور نرسیده است؛ بارگذاری را ادامه دهید.");
+  const db = getDb();
+  try {
+    await assertUploadAllowed(db, c.organizationId);
+    const g = await loadGuide(db, c, meta.guideId);
+    const [{ n }] = await db.select({ n: count() }).from(exerciseGuideMedia).where(and(eq(exerciseGuideMedia.organizationId, c.organizationId), eq(exerciseGuideMedia.guideId, g.id)));
+    if (n >= MAX_MEDIA_PER_GUIDE) throw errors.businessRule("TOO_MANY_MEDIA", `هر تمرین حداکثر ${MAX_MEDIA_PER_GUIDE} فیلم یا عکس دارد.`);
+    return await storeExerciseMediaFromIncoming(c, c.organizationId, uploadId, meta.name, async (tx, fileId, kind) => {
+      await tx.insert(exerciseGuideMedia).values({ organizationId: c.organizationId, guideId: g.id, fileId, kind, caption: meta.caption, sortOrder: n, createdBy: c.userId });
+      await tx.update(exerciseGuides).set({ updatedAt: new Date(), updatedBy: c.userId }).where(eq(exerciseGuides.id, g.id));
+    });
+  } finally {
+    await dropIncoming(uploadId);
+  }
+}
+
+export async function cancelUpload(ctx: AuthContext, uploadId: string) {
+  await ownUpload(ctx, uploadId);
+  await dropIncoming(uploadId);
 }
 
 export async function addGuideMedia(ctx: AuthContext, guideId: string, upload: Upload, raw: unknown) {

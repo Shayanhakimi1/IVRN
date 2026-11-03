@@ -7,7 +7,7 @@ import { exerciseGuideMedia, files, memberships } from "@/shared/db/schema";
 import { DOCUMENT_KINDS } from "@/shared/db/schema/codes";
 import { errors } from "@/shared/errors/app-error";
 import { cleanFileName, sniffFileType, type SniffedType } from "@/shared/storage/file-type";
-import { removeBytes, storeBytes, storeStream, TooLargeError } from "@/shared/storage/local";
+import { finishIncoming, removeBytes, storeBytes, storeStream, TooLargeError } from "@/shared/storage/local";
 import { signFileUrl } from "@/shared/storage/signed-url";
 import { parseInput } from "@/shared/validation/text";
 
@@ -332,6 +332,34 @@ export async function storeExerciseMediaStream(
     if (e instanceof TooLargeError) throw fileError(`حجم فایل بیش از حد مجاز است. مجاز: ${rule.label}.`);
     throw e;
   }
+  return recordExerciseMedia(ctx, organizationId, stored, upload.name, link);
+}
+
+/** Exercise media upload limit, for checks before the bytes arrive. */
+export const EXERCISE_MEDIA_MAX_BYTES = RULES.exercise_media.maxBytes;
+export const exerciseMediaTooLarge = () => fileError(`حجم فایل بیش از حد مجاز است. مجاز: ${RULES.exercise_media.label}.`);
+
+/** Completes an upload sent in pieces (storage/local incoming) and records it like any other. */
+export async function storeExerciseMediaFromIncoming(
+  ctx: AuthContext,
+  organizationId: string,
+  incomingId: string,
+  name: string,
+  link: (tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], fileId: string, kind: "video" | "image") => Promise<void>,
+) {
+  const stored = await finishIncoming(incomingId);
+  return recordExerciseMedia(ctx, organizationId, stored, name, link);
+}
+
+/** Checks the real type of bytes already on disk, then records and links them; removes them on failure. */
+async function recordExerciseMedia(
+  ctx: AuthContext,
+  organizationId: string,
+  stored: { key: string; sha256: string; size: number; head: Uint8Array },
+  name: string,
+  link: (tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], fileId: string, kind: "video" | "image") => Promise<void>,
+) {
+  const rule = RULES.exercise_media;
   try {
     if (stored.size === 0) throw fileError("فایلی انتخاب نشده است.");
     const type = sniffFileType(stored.head);
@@ -344,7 +372,7 @@ export async function storeExerciseMediaStream(
           purpose: "exercise_media",
           organizationId,
           createdBy: ctx.userId,
-          originalName: cleanFileName(upload.name),
+          originalName: cleanFileName(name),
           mimeType: type.mime,
           sizeBytes: stored.size,
           sha256: stored.sha256,

@@ -9,6 +9,10 @@ import { createEpisode } from "@/modules/episodes/service";
 import {
   addGuideMediaStream,
   adoptGuide,
+  appendUploadChunk,
+  completeGuideUpload,
+  getUploadProgress,
+  startGuideUpload,
   canUploadMedia,
   createGuide,
   deleteGuide,
@@ -78,6 +82,40 @@ describe("uploading training videos", () => {
     const exe = { name: "x.mp4", body: streamOf(1024, new Uint8Array([77, 90, 0, 0])) };
     expect((await err(addGuideMediaStream(clinA, g.id, exe, {})))?.code).toBe("VALIDATION_ERROR");
     expect((await err(addGuideMediaStream(clinA, g.id, video(201), {})))?.code).toBe("VALIDATION_ERROR");
+    expect((await listGuides(clinA))[0].media).toHaveLength(1);
+  });
+
+  it("in pieces: a resent piece counts once, a gap is reported, only the uploader continues, the file is checked at the end", async () => {
+    const g = await createGuide(clinA, { title: "بالا رفتن از پله" });
+    const bytes = new Uint8Array(5 * 1024 * 1024);
+    bytes.set(MP4_HEAD);
+    const { uploadId, chunkSize } = await startGuideUpload(clinA, g.id, { name: "stairs.mp4", size: bytes.length, caption: "از روبه‌رو" });
+    expect((await err(startGuideUpload(clinA, g.id, { name: "huge.mp4", size: 300 * 1024 * 1024 })))?.code).toBe("VALIDATION_ERROR");
+
+    const piece = (from: number) => bytes.subarray(from, Math.min(from + chunkSize, bytes.length));
+    expect((await appendUploadChunk(clinA, uploadId, 0, piece(0))).received).toBe(chunkSize);
+    // The reply was lost and the phone sends the same piece again.
+    expect((await appendUploadChunk(clinA, uploadId, 0, piece(0))).received).toBe(chunkSize);
+    // A piece past a gap is refused with what the server has.
+    const gap = await err(appendUploadChunk(clinA, uploadId, chunkSize * 2, piece(chunkSize * 2)));
+    expect(gap?.code).toBe("CONFLICT");
+    expect((gap?.details as { received?: number }).received).toBe(chunkSize);
+    // Someone else cannot see or continue it.
+    expect((await err(getUploadProgress(otherClinA, uploadId)))?.code).toBe("NOT_FOUND");
+    expect((await err(completeGuideUpload(clinA, uploadId)))?.code).toBe("BUSINESS_RULE");
+
+    for (let at = chunkSize; at < bytes.length; at += chunkSize) await appendUploadChunk(clinA, uploadId, at, piece(at));
+    expect(await getUploadProgress(clinA, uploadId)).toEqual({ received: bytes.length, size: bytes.length });
+    expect((await completeGuideUpload(clinA, uploadId)).kind).toBe("video");
+    const [listed] = await listGuides(clinA);
+    expect(listed.media.map((m) => m.caption)).toEqual(["از روبه‌رو"]);
+    expect((await err(getUploadProgress(clinA, uploadId)))?.code).toBe("NOT_FOUND");
+
+    // Not a video or photo: refused when complete, nothing kept.
+    const junk = new Uint8Array(1024).fill(7);
+    const bad = await startGuideUpload(clinA, g.id, { name: "x.mp4", size: junk.length });
+    await appendUploadChunk(clinA, bad.uploadId, 0, junk);
+    expect((await err(completeGuideUpload(clinA, bad.uploadId)))?.code).toBe("VALIDATION_ERROR");
     expect((await listGuides(clinA))[0].media).toHaveLength(1);
   });
 
