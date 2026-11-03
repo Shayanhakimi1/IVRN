@@ -225,6 +225,14 @@ export const ENDPOINTS: Endpoint[] = [
   { method: "get", path: "/episodes/{id}/home-exercises", summary: "تمرین‌های در منزل دوره", tag: "sessions", access: "episode.read" },
   { method: "post", path: "/episodes/{id}/home-exercises", summary: "تجویز تمرین در منزل", tag: "sessions", access: "home_exercise.manage", body: homeExerciseInput, status: 201 },
   { method: "post", path: "/home-exercises/{id}/stop", summary: "توقف تمرین با دلیل", tag: "sessions", access: "home_exercise.manage", body: stopHomeExerciseInput },
+  {
+    method: "post",
+    path: "/exercise-guides/{id}/media",
+    summary: "بارگذاری فیلم یا عکس تمرین؛ بدنه خود فایل است (نه فرم)، ?name=نام فایل و ?caption=شرح؛ حداکثر ۲۰۰ مگابایت",
+    tag: "sessions",
+    access: "exercise_library.manage",
+    status: 201,
+  },
   { method: "delete", path: "/home-exercises/{id}", summary: "حذف تمرین (فقط در روز ثبت)", tag: "sessions", access: "home_exercise.manage" },
 
   // Measures, form builder, assessments, goals (P3)

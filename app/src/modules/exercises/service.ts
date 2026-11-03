@@ -1,12 +1,13 @@
 import "server-only";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { and, asc, count, desc, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { auditFromCtx, recordAudit } from "@/modules/audit/service";
-import { can, canAccessFacility, requireOrg, type AuthContext, type OrgContext } from "@/modules/auth/context";
-import { discardExerciseMedia, exerciseMediaUrl, storeExerciseMedia, type Upload } from "@/modules/files/service";
+import { can, canAccessFacility, requireOrg, requirePermission, type AuthContext, type OrgContext } from "@/modules/auth/context";
+import { discardExerciseMedia, exerciseMediaUrl, storeExerciseMedia, storeExerciseMediaStream, type Upload } from "@/modules/files/service";
 import { env } from "@/shared/config/env";
+import { isUniqueViolation } from "@/shared/db/errors";
 import { getDb, type Executor } from "@/shared/db/client";
 import {
   exerciseGuideMedia,
@@ -23,7 +24,7 @@ import {
 import { utcToZoned } from "@/shared/dates/zoned";
 import { errors } from "@/shared/errors/app-error";
 import { removeBytes } from "@/shared/storage/local";
-import { faText, optionalFaText, optionalLongText, parseInput } from "@/shared/validation/text";
+import { faText, optionalFaText, optionalLongText, parseInput, toLatinDigits } from "@/shared/validation/text";
 
 // «فیلم‌های آموزشی» and the owner's program link (owner's request, 1 آبان 1405): the center
 // admin or a therapist records how each home exercise is done — text, videos, photos — and the
@@ -70,7 +71,18 @@ export async function listGuides(ctx: AuthContext, options: { includeArchived?: 
   const db = getDb();
   const author = alias(users, "author");
   const guides = await db
-    .select({ id: exerciseGuides.id, title: exerciseGuides.title, description: exerciseGuides.description, status: exerciseGuides.status, updatedAt: exerciseGuides.updatedAt, authorName: author.fullName })
+    .select({
+      id: exerciseGuides.id,
+      title: exerciseGuides.title,
+      description: exerciseGuides.description,
+      status: exerciseGuides.status,
+      shared: exerciseGuides.shared,
+      sourceGuideId: exerciseGuides.sourceGuideId,
+      createdBy: exerciseGuides.createdBy,
+      updatedAt: exerciseGuides.updatedAt,
+      authorName: author.fullName,
+      sourceCenter: sql<string | null>`(select o.name from exercise_guides s join organizations o on o.id = s.organization_id where s.id = ${exerciseGuides.sourceGuideId})`,
+    })
     .from(exerciseGuides)
     .leftJoin(author, eq(author.id, exerciseGuides.createdBy))
     .where(and(eq(exerciseGuides.organizationId, c.organizationId), options.includeArchived ? undefined : eq(exerciseGuides.status, "active")))
@@ -115,10 +127,39 @@ export async function setGuideStatus(ctx: AuthContext, guideId: string, status: 
   });
 }
 
+/** The platform admin decides which centers may upload training media (owner, 12 آبان ۱۴۰۵). */
+async function assertUploadAllowed(db: Executor, organizationId: string) {
+  const [o] = await db.select({ allowed: organizations.exerciseUploadAllowed }).from(organizations).where(eq(organizations.id, organizationId));
+  if (!o?.allowed) throw errors.forbidden("بارگذاری فیلم و عکس برای این مرکز فعال نیست. برای فعال‌شدن با مدیر سامانه تماس بگیرید.");
+}
+
+/** May this user upload training media in the active center (permission, and the platform's say)? */
+export async function canUploadMedia(ctx: AuthContext) {
+  if (!ctx.organizationId || !can(ctx, "exercise_library.manage")) return false;
+  const [o] = await getDb().select({ allowed: organizations.exerciseUploadAllowed }).from(organizations).where(eq(organizations.id, ctx.organizationId));
+  return Boolean(o?.allowed);
+}
+
+/** Streams a large training video straight to disk (the upload API route), with the same rules. */
+export async function addGuideMediaStream(ctx: AuthContext, guideId: string, upload: { name: string; body: ReadableStream<Uint8Array> }, raw: unknown) {
+  const c = requireOrg(ctx, "exercise_library.manage");
+  const { caption } = parseInput(mediaCaption, raw ?? {});
+  const db = getDb();
+  await assertUploadAllowed(db, c.organizationId);
+  const g = await loadGuide(db, c, guideId);
+  const [{ n }] = await db.select({ n: count() }).from(exerciseGuideMedia).where(and(eq(exerciseGuideMedia.organizationId, c.organizationId), eq(exerciseGuideMedia.guideId, g.id)));
+  if (n >= MAX_MEDIA_PER_GUIDE) throw errors.businessRule("TOO_MANY_MEDIA", `هر تمرین حداکثر ${MAX_MEDIA_PER_GUIDE} فیلم یا عکس دارد.`);
+  return storeExerciseMediaStream(c, c.organizationId, upload, async (tx, fileId, kind) => {
+    await tx.insert(exerciseGuideMedia).values({ organizationId: c.organizationId, guideId: g.id, fileId, kind, caption, sortOrder: n, createdBy: c.userId });
+    await tx.update(exerciseGuides).set({ updatedAt: new Date(), updatedBy: c.userId }).where(eq(exerciseGuides.id, g.id));
+  });
+}
+
 export async function addGuideMedia(ctx: AuthContext, guideId: string, upload: Upload, raw: unknown) {
   const c = requireOrg(ctx, "exercise_library.manage");
   const { caption } = parseInput(mediaCaption, raw ?? {});
   const db = getDb();
+  await assertUploadAllowed(db, c.organizationId);
   const g = await loadGuide(db, c, guideId);
   const [{ n }] = await db.select({ n: count() }).from(exerciseGuideMedia).where(and(eq(exerciseGuideMedia.organizationId, c.organizationId), eq(exerciseGuideMedia.guideId, g.id)));
   if (n >= MAX_MEDIA_PER_GUIDE) throw errors.businessRule("TOO_MANY_MEDIA", `هر تمرین حداکثر ${MAX_MEDIA_PER_GUIDE} فیلم یا عکس دارد.`);
@@ -140,6 +181,312 @@ export async function removeGuideMedia(ctx: AuthContext, mediaId: string) {
     return k;
   });
   if (key) await removeBytes(key);
+}
+
+/**
+ * Deletes a guide for good: its videos and photos, and its place in prescriptions (the exercise
+ * stays prescribed, without the guide). Whoever made it, or the center admin, may delete it.
+ */
+export async function deleteGuide(ctx: AuthContext, guideId: string) {
+  const c = requireOrg(ctx, "exercise_library.manage");
+  const keys = await getDb().transaction(async (tx) => {
+    const g = await loadGuide(tx, c, guideId);
+    if (g.createdBy !== c.userId && c.roleCode !== "org_admin") throw errors.forbidden("فقط کسی که این تمرین را ساخته یا مدیر مرکز می‌تواند آن را حذف کند.");
+    const keys = await dropGuide(tx, c.organizationId, g.id, c.userId);
+    await recordAudit(tx, { ...auditFromCtx(c), action: "exercise_guide.delete", entityType: "exercise_guide", entityId: g.id, metadata: { title: g.title } });
+    return keys;
+  });
+  await Promise.all(keys.map(removeBytes));
+}
+
+type Tx = Parameters<typeof discardExerciseMedia>[0];
+
+/** Removes a guide row with its media and prescription links; returns storage keys to remove. */
+async function dropGuide(tx: Tx, organizationId: string, guideId: string, by: string) {
+  await tx
+    .update(homeExercisePrescriptions)
+    .set({ guideId: null, updatedAt: new Date(), updatedBy: by })
+    .where(and(eq(homeExercisePrescriptions.organizationId, organizationId), eq(homeExercisePrescriptions.guideId, guideId)));
+  const media = await tx
+    .delete(exerciseGuideMedia)
+    .where(and(eq(exerciseGuideMedia.organizationId, organizationId), eq(exerciseGuideMedia.guideId, guideId)))
+    .returning({ fileId: exerciseGuideMedia.fileId });
+  // Copies other centers added keep their own text and files; they no longer point at this one.
+  await tx.update(exerciseGuides).set({ sourceGuideId: null }).where(eq(exerciseGuides.sourceGuideId, guideId));
+  await tx.delete(exerciseGuides).where(eq(exerciseGuides.id, guideId));
+  const keys: string[] = [];
+  for (const m of media) {
+    const k = await discardExerciseMedia(tx, m.fileId, by);
+    if (k) keys.push(k);
+  }
+  return keys;
+}
+
+// ---------------------------------------------------------------------------
+// Sharing between centers (owner, 12 آبان ۱۴۰۵): the center admin shows a guide to other
+// centers; they may add it to their own library (a copy that plays the same files).
+// ---------------------------------------------------------------------------
+
+export async function setGuideShared(ctx: AuthContext, guideId: string, shared: boolean) {
+  const c = requireOrg(ctx, "exercise_library.manage");
+  if (c.roleCode !== "org_admin") throw errors.forbidden("فقط مدیر مرکز تصمیم می‌گیرد کدام فیلم‌ها به مراکز دیگر نمایش داده شوند.");
+  await getDb().transaction(async (tx) => {
+    const g = await loadGuide(tx, c, guideId);
+    if (shared && g.sourceGuideId) throw errors.businessRule("NOT_OWN_GUIDE", "این تمرین از مرکز دیگری اضافه شده است؛ فقط تمرین‌های خود مرکز اشتراک‌گذاری می‌شوند.");
+    await tx.update(exerciseGuides).set({ shared, updatedAt: new Date(), updatedBy: c.userId }).where(eq(exerciseGuides.id, g.id));
+    await recordAudit(tx, { ...auditFromCtx(c), action: `exercise_guide.${shared ? "share" : "unshare"}`, entityType: "exercise_guide", entityId: g.id });
+  });
+}
+
+async function mediaByGuide(db: Executor, guides: { id: string; organizationId: string }[]) {
+  const orgs = [...new Set(guides.map((g) => g.organizationId))];
+  return (
+    await Promise.all(
+      orgs.map((orgId) =>
+        mediaOf(
+          db,
+          orgId,
+          guides.filter((g) => g.organizationId === orgId).map((g) => g.id),
+        ),
+      ),
+    )
+  ).flat();
+}
+
+/** Active shared guides of other approved centers, with whether this center already added each. */
+export async function listSharedGuides(ctx: AuthContext) {
+  const c = requireOrg(ctx);
+  canSeeLibrary(c);
+  const db = getDb();
+  const guides = await db
+    .select({
+      id: exerciseGuides.id,
+      organizationId: exerciseGuides.organizationId,
+      title: exerciseGuides.title,
+      description: exerciseGuides.description,
+      updatedAt: exerciseGuides.updatedAt,
+      centerName: organizations.name,
+      adopted: sql<boolean>`exists (select 1 from exercise_guides a where a.organization_id = ${c.organizationId} and a.source_guide_id = ${exerciseGuides.id})`,
+    })
+    .from(exerciseGuides)
+    .innerJoin(organizations, eq(organizations.id, exerciseGuides.organizationId))
+    .where(
+      and(
+        eq(exerciseGuides.shared, true),
+        eq(exerciseGuides.status, "active"),
+        ne(exerciseGuides.organizationId, c.organizationId),
+        eq(organizations.approvalStatus, "approved"),
+        eq(organizations.status, "active"),
+      ),
+    )
+    .orderBy(asc(exerciseGuides.title));
+  const media = await mediaByGuide(db, guides);
+  return guides.map((g) => ({
+    ...g,
+    media: media.filter((m) => m.guideId === g.id).map((m) => ({ ...m, url: exerciseMediaUrl(m.fileId, c.userId) })),
+  }));
+}
+
+/** Adds another center's shared guide to this center's library: a copy that plays the same files. */
+export async function adoptGuide(ctx: AuthContext, sourceGuideId: string) {
+  const c = requireOrg(ctx, "exercise_library.manage");
+  const id = parseInput(z.uuid(), sourceGuideId);
+  try {
+    return await getDb().transaction(async (tx) => {
+      const [src] = await tx
+        .select({ id: exerciseGuides.id, organizationId: exerciseGuides.organizationId, title: exerciseGuides.title, description: exerciseGuides.description })
+        .from(exerciseGuides)
+        .innerJoin(organizations, eq(organizations.id, exerciseGuides.organizationId))
+        .where(
+          and(
+            eq(exerciseGuides.id, id),
+            eq(exerciseGuides.shared, true),
+            eq(exerciseGuides.status, "active"),
+            ne(exerciseGuides.organizationId, c.organizationId),
+            eq(organizations.approvalStatus, "approved"),
+          ),
+        );
+      if (!src) throw errors.notFound();
+      const [copy] = await tx
+        .insert(exerciseGuides)
+        .values({ organizationId: c.organizationId, title: src.title, description: src.description, sourceGuideId: src.id, createdBy: c.userId, updatedBy: c.userId })
+        .returning({ id: exerciseGuides.id });
+      const media = await mediaOf(tx, src.organizationId, [src.id]);
+      if (media.length) {
+        await tx
+          .insert(exerciseGuideMedia)
+          .values(media.map((m, i) => ({ organizationId: c.organizationId, guideId: copy.id, fileId: m.fileId, kind: m.kind, caption: m.caption, sortOrder: i, createdBy: c.userId })));
+      }
+      await recordAudit(tx, { ...auditFromCtx(c), action: "exercise_guide.adopt", entityType: "exercise_guide", entityId: copy.id, metadata: { sourceGuideId: src.id } });
+      return copy;
+    });
+  } catch (e) {
+    if (isUniqueViolation(e, "exercise_guides_adopted_uq")) throw errors.conflict("ALREADY_ADDED", "این تمرین قبلاً به فیلم‌های مرکز شما اضافه شده است.");
+    throw e;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Platform admin: every center's training media, and which centers may upload
+// ---------------------------------------------------------------------------
+
+export const PLATFORM_GUIDES_PAGE_SIZE = 20;
+
+export async function listAllGuides(ctx: AuthContext, options: { q?: unknown; page?: unknown } = {}) {
+  requirePermission(ctx, "platform.exercise.manage");
+  const q = typeof options.q === "string" ? toLatinDigits(options.q).trim().slice(0, 100) : "";
+  const page = z.coerce.number().int().min(1).max(10_000).catch(1).parse(options.page ?? 1);
+  const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+  const db = getDb();
+  const author = alias(users, "author");
+  // Copies added from the shared library play the same files: the original is listed once.
+  const where = and(
+    isNull(exerciseGuides.sourceGuideId),
+    q ? or(ilike(exerciseGuides.title, like), ilike(organizations.name, like), ilike(author.fullName, like)) : undefined,
+  );
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(exerciseGuides)
+    .innerJoin(organizations, eq(organizations.id, exerciseGuides.organizationId))
+    .leftJoin(author, eq(author.id, exerciseGuides.createdBy))
+    .where(where);
+  const guides = await db
+    .select({
+      id: exerciseGuides.id,
+      organizationId: exerciseGuides.organizationId,
+      title: exerciseGuides.title,
+      description: exerciseGuides.description,
+      status: exerciseGuides.status,
+      shared: exerciseGuides.shared,
+      updatedAt: exerciseGuides.updatedAt,
+      centerName: organizations.name,
+      authorName: author.fullName,
+      copies: sql<number>`(select count(*)::int from exercise_guides a where a.source_guide_id = ${exerciseGuides.id})`,
+    })
+    .from(exerciseGuides)
+    .innerJoin(organizations, eq(organizations.id, exerciseGuides.organizationId))
+    .leftJoin(author, eq(author.id, exerciseGuides.createdBy))
+    .where(where)
+    .orderBy(desc(exerciseGuides.updatedAt), desc(exerciseGuides.id))
+    .limit(PLATFORM_GUIDES_PAGE_SIZE)
+    .offset((page - 1) * PLATFORM_GUIDES_PAGE_SIZE);
+  const media = await mediaByGuide(db, guides);
+  return {
+    items: guides.map((g) => ({ ...g, media: media.filter((m) => m.guideId === g.id).map((m) => ({ ...m, url: exerciseMediaUrl(m.fileId, ctx.userId) })) })),
+    total,
+    page,
+    pages: Math.max(1, Math.ceil(total / PLATFORM_GUIDES_PAGE_SIZE)),
+    q,
+  };
+}
+
+const platformReason = z.object({ reason: optionalFaText(500) });
+
+/** Removes a video or photo everywhere it plays, including copies other centers added. */
+export async function platformRemoveMedia(ctx: AuthContext, fileId: string, raw: unknown) {
+  requirePermission(ctx, "platform.exercise.manage");
+  const id = parseInput(z.uuid(), fileId);
+  const { reason } = parseInput(platformReason, raw ?? {});
+  const key = await getDb().transaction(async (tx) => {
+    const [f] = await tx.select({ organizationId: files.organizationId }).from(files).where(and(eq(files.id, id), eq(files.purpose, "exercise_media"), isNull(files.deletedAt)));
+    if (!f) throw errors.notFound();
+    const rows = await tx.delete(exerciseGuideMedia).where(eq(exerciseGuideMedia.fileId, id)).returning({ guideId: exerciseGuideMedia.guideId });
+    const k = await discardExerciseMedia(tx, id, ctx.userId);
+    await recordAudit(tx, {
+      ...auditFromCtx(ctx),
+      organizationId: f.organizationId,
+      action: "exercise_media.platform_remove",
+      entityType: "file",
+      entityId: id,
+      reason: reason ?? undefined,
+      metadata: { guides: String(rows.length) },
+    });
+    return k;
+  });
+  if (key) await removeBytes(key);
+}
+
+/** Deletes a center's guide with its files everywhere; copies other centers added keep only their text. */
+export async function platformDeleteGuide(ctx: AuthContext, guideId: string, raw: unknown) {
+  requirePermission(ctx, "platform.exercise.manage");
+  const id = parseInput(z.uuid(), guideId);
+  const { reason } = parseInput(platformReason, raw ?? {});
+  const keys = await getDb().transaction(async (tx) => {
+    const [g] = await tx
+      .select({ id: exerciseGuides.id, organizationId: exerciseGuides.organizationId, title: exerciseGuides.title })
+      .from(exerciseGuides)
+      .where(eq(exerciseGuides.id, id));
+    if (!g) throw errors.notFound();
+    const fileIds = (await tx.select({ fileId: exerciseGuideMedia.fileId }).from(exerciseGuideMedia).where(eq(exerciseGuideMedia.guideId, g.id))).map((r) => r.fileId);
+    // The same files in copies other centers added go too.
+    if (fileIds.length) await tx.delete(exerciseGuideMedia).where(and(inArray(exerciseGuideMedia.fileId, fileIds), ne(exerciseGuideMedia.guideId, g.id)));
+    const keys = await dropGuide(tx, g.organizationId, g.id, ctx.userId);
+    await recordAudit(tx, {
+      ...auditFromCtx(ctx),
+      organizationId: g.organizationId,
+      action: "exercise_guide.platform_delete",
+      entityType: "exercise_guide",
+      entityId: g.id,
+      reason: reason ?? undefined,
+      metadata: { title: g.title },
+    });
+    return keys;
+  });
+  await Promise.all(keys.map(removeBytes));
+}
+
+/** The platform admin stops (or allows again) showing a guide to other centers. */
+export async function platformSetShared(ctx: AuthContext, guideId: string, shared: boolean) {
+  requirePermission(ctx, "platform.exercise.manage");
+  const id = parseInput(z.uuid(), guideId);
+  await getDb().transaction(async (tx) => {
+    const [g] = await tx.update(exerciseGuides).set({ shared, updatedAt: new Date() }).where(eq(exerciseGuides.id, id)).returning({ organizationId: exerciseGuides.organizationId });
+    if (!g) throw errors.notFound();
+    await recordAudit(tx, {
+      ...auditFromCtx(ctx),
+      organizationId: g.organizationId,
+      action: `exercise_guide.platform_${shared ? "share" : "unshare"}`,
+      entityType: "exercise_guide",
+      entityId: id,
+    });
+  });
+}
+
+/** Physiotherapy centers and whether each may upload training media. */
+export async function listCenterUploadAccess(ctx: AuthContext) {
+  requirePermission(ctx, "platform.exercise.manage");
+  return getDb()
+    .select({
+      id: organizations.id,
+      name: organizations.name,
+      city: organizations.city,
+      allowed: organizations.exerciseUploadAllowed,
+      approvalStatus: organizations.approvalStatus,
+      videos: sql<number>`(select count(*)::int from exercise_guide_media m where m.organization_id = ${organizations.id} and m.kind = 'video')`,
+    })
+    .from(organizations)
+    .where(and(eq(organizations.acceptsReferrals, true), ne(organizations.approvalStatus, "rejected")))
+    .orderBy(asc(organizations.name));
+}
+
+export async function setCenterUploadAccess(ctx: AuthContext, organizationId: string, allowed: boolean) {
+  requirePermission(ctx, "platform.exercise.manage");
+  const id = parseInput(z.uuid(), organizationId);
+  await getDb().transaction(async (tx) => {
+    const rows = await tx
+      .update(organizations)
+      .set({ exerciseUploadAllowed: allowed, updatedAt: new Date(), updatedBy: ctx.userId })
+      .where(eq(organizations.id, id))
+      .returning({ id: organizations.id });
+    if (!rows.length) throw errors.notFound();
+    await recordAudit(tx, {
+      ...auditFromCtx(ctx),
+      organizationId: id,
+      action: `organization.exercise_upload_${allowed ? "allow" : "block"}`,
+      entityType: "organization",
+      entityId: id,
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------

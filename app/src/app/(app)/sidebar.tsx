@@ -251,6 +251,15 @@ export async function Sidebar() {
               },
             ]
           : []),
+        ...(has("platform.exercise.manage")
+          ? [
+              {
+                href: "/admin/exercises",
+                text: "فیلم‌های آموزشی مراکز",
+                icon: <ImageIcon className={ic} />,
+              },
+            ]
+          : []),
         ...(has("platform.sms.manage")
           ? [
               {

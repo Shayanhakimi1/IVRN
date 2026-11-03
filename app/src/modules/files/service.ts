@@ -3,19 +3,19 @@ import { z } from "zod";
 import { auditFromCtx, recordAudit } from "@/modules/audit/service";
 import { requireOrg, requirePermission, type AuthContext } from "@/modules/auth/context";
 import { getDb } from "@/shared/db/client";
-import { files, memberships } from "@/shared/db/schema";
+import { exerciseGuideMedia, files, memberships } from "@/shared/db/schema";
 import { DOCUMENT_KINDS } from "@/shared/db/schema/codes";
 import { errors } from "@/shared/errors/app-error";
 import { cleanFileName, sniffFileType, type SniffedType } from "@/shared/storage/file-type";
-import { removeBytes, storeBytes } from "@/shared/storage/local";
+import { removeBytes, storeBytes, storeStream, TooLargeError } from "@/shared/storage/local";
 import { signFileUrl } from "@/shared/storage/signed-url";
 import { parseInput } from "@/shared/validation/text";
 
 export type Upload = { name: string; bytes: Uint8Array };
 
 const MB = 1024 * 1024;
-/** Training videos are short clips recorded on a phone. */
-export const EXERCISE_MEDIA_MAX_MB = 60;
+/** Training videos are clips recorded on a phone; a minute of phone video is often 100 MB or more. */
+export const EXERCISE_MEDIA_MAX_MB = 200;
 const RULES = {
   clinician_document: { maxBytes: 8 * MB, types: ["application/pdf", "image/png", "image/jpeg", "image/webp"], label: "PDF یا تصویر (PNG، JPG، WebP) تا ۸ مگابایت" },
   organization_logo: { maxBytes: 2 * MB, types: ["image/png", "image/jpeg", "image/webp"], label: "تصویر PNG، JPG یا WebP تا ۲ مگابایت" },
@@ -314,8 +314,68 @@ export async function storeExerciseMedia(
   return { id, kind };
 }
 
-/** Removes a training file (row soft-deleted, bytes removed). */
+/**
+ * Streams a training video or photo to disk (it never sits in memory whole), checks its real type
+ * from the first bytes, then records it and links it in one transaction. Nothing is kept on failure.
+ */
+export async function storeExerciseMediaStream(
+  ctx: AuthContext,
+  organizationId: string,
+  upload: { name: string; body: ReadableStream<Uint8Array> },
+  link: (tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], fileId: string, kind: "video" | "image") => Promise<void>,
+) {
+  const rule = RULES.exercise_media;
+  let stored: Awaited<ReturnType<typeof storeStream>>;
+  try {
+    stored = await storeStream(upload.body, rule.maxBytes);
+  } catch (e) {
+    if (e instanceof TooLargeError) throw fileError(`حجم فایل بیش از حد مجاز است. مجاز: ${rule.label}.`);
+    throw e;
+  }
+  try {
+    if (stored.size === 0) throw fileError("فایلی انتخاب نشده است.");
+    const type = sniffFileType(stored.head);
+    if (!type || !(rule.types as readonly string[]).includes(type.mime)) throw fileError(`نوع فایل پذیرفته نیست. مجاز: ${rule.label}.`);
+    const kind = type.mime.startsWith("video/") ? "video" : "image";
+    const id = await getDb().transaction(async (tx) => {
+      const [f] = await tx
+        .insert(files)
+        .values({
+          purpose: "exercise_media",
+          organizationId,
+          createdBy: ctx.userId,
+          originalName: cleanFileName(upload.name),
+          mimeType: type.mime,
+          sizeBytes: stored.size,
+          sha256: stored.sha256,
+          storageKey: stored.key,
+        })
+        .returning({ id: files.id });
+      await recordAudit(tx, {
+        ...auditFromCtx(ctx),
+        organizationId,
+        action: "file.upload",
+        entityType: "file",
+        entityId: f.id,
+        metadata: { purpose: "exercise_media", kind },
+      });
+      await link(tx, f.id, kind);
+      return f.id;
+    });
+    return { id, kind };
+  } catch (e) {
+    await removeBytes(stored.key);
+    throw e;
+  }
+}
+
+/**
+ * Removes a training file once nothing shows it any more (row soft-deleted, bytes removed by the
+ * caller). A video another center added from the shared library keeps playing there.
+ */
 export async function discardExerciseMedia(tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0], fileId: string, by: string) {
+  const [{ n }] = await tx.select({ n: count() }).from(exerciseGuideMedia).where(eq(exerciseGuideMedia.fileId, fileId));
+  if (n > 0) return null;
   const [row] = await tx.update(files).set({ deletedAt: new Date(), deletedBy: by }).where(and(eq(files.id, fileId), isNull(files.deletedAt))).returning({ key: files.storageKey });
   return row?.key ?? null;
 }

@@ -18,7 +18,8 @@ coverage/
 next-env.d.ts
 
 # --- Uploaded files (stored privately, never in the repository) ---
-storage/
+/storage/
+/app/storage/
 
 # --- OS / editor ---
 .DS_Store

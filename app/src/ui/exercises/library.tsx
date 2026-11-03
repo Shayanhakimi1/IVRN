@@ -1,17 +1,23 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import {
-  addGuideMediaAction,
+  adoptGuideAction,
   createGuideAction,
   createOwnerLinkAction,
+  deleteGuideAction,
   removeGuideMediaAction,
   revokeOwnerLinkAction,
+  setGuideSharedAction,
   setGuideStatusAction,
   updateGuideAction,
 } from "@/app/actions/exercises";
-import { formatDateTimeFa } from "@/shared/dates/jalali";
+import { formatDateTimeFa, toFaDigits } from "@/shared/dates/jalali";
+import { ConfirmCheck } from "../assessment/editors";
 import { CopyLink } from "../copy-link";
-import { ActionForm, FileField, FormMessage, SubmitButton, TextAreaField, TextField, useFormCtx } from "../form";
+import { ActionForm, FormMessage, SubmitButton, TextAreaField, TextField, useFormCtx } from "../form";
+import { toast } from "../toast";
 
 export type GuideMedia = { id: string; kind: string; caption: string | null; mimeType: string; url: string };
 
@@ -70,22 +76,159 @@ export function EditGuideForm({ id, title, description }: { id: string; title: s
   );
 }
 
+const ACCEPT = "video/mp4,video/quicktime,video/webm,image/png,image/jpeg,image/webp,.mp4,.mov,.webm,.png,.jpg,.jpeg,.webp";
+const ACCEPTED_EXT = /\.(mp4|m4v|mov|webm|png|jpe?g|webp)$/i;
+
+/**
+ * Upload of a training video or photo. The file goes as the request body to a route that writes
+ * it to disk as it arrives (phone videos are large), with a progress bar; size and type are
+ * checked here first, and again on the server from the file's own bytes.
+ */
 export function UploadMediaForm({ guideId, maxMb }: { guideId: string; maxMb: number }) {
+  const router = useRouter();
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [caption, setCaption] = useState("");
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function choose(f: File | null) {
+    setError(null);
+    if (f && f.size > maxMb * 1024 * 1024) {
+      setError(`حجم این فایل ${toFaDigits((f.size / 1024 / 1024).toFixed(0))} مگابایت است؛ حداکثر ${toFaDigits(maxMb)} مگابایت مجاز است. فیلم را کوتاه‌تر کنید یا با کیفیت پایین‌تر بگیرید.`);
+    } else if (f && !(f.type.startsWith("video/") || f.type.startsWith("image/") || ACCEPTED_EXT.test(f.name))) {
+      setError("نوع فایل پذیرفته نیست؛ فیلم MP4، MOV یا WebM، یا عکس JPG، PNG، WebP انتخاب کنید.");
+    }
+    setFile(f);
+  }
+
+  function upload() {
+    if (!file) return setError("فایلی انتخاب نشده است.");
+    if (error) return;
+    const params = new URLSearchParams({ name: file.name, ...(caption.trim() ? { caption: caption.trim() } : {}) });
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/v1/exercise-guides/${guideId}/media?${params}`);
+    xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (e) => e.lengthComputable && setProgress(Math.round((e.loaded / e.total) * 100));
+    xhr.onload = () => {
+      setProgress(null);
+      if (xhr.status >= 200 && xhr.status < 300) {
+        toast("success", file.type.startsWith("image/") ? "عکس بارگذاری شد." : "فیلم بارگذاری شد.");
+        setFile(null);
+        setCaption("");
+        if (input.current) input.current.value = "";
+        router.refresh();
+        return;
+      }
+      let message = xhr.status === 413 ? `حجم فایل بیش از حد مجاز است (حداکثر ${toFaDigits(maxMb)} مگابایت).` : "بارگذاری انجام نشد. دوباره تلاش کنید.";
+      try {
+        const body = JSON.parse(xhr.responseText) as { error?: { message?: string; details?: { message?: string }[] } };
+        message = body.error?.details?.find((d) => d.message)?.message ?? body.error?.message ?? message;
+      } catch {}
+      setError(message);
+    };
+    xhr.onerror = () => {
+      setProgress(null);
+      setError("ارتباط با سرور قطع شد. اینترنت را بررسی کنید و دوباره بارگذاری کنید.");
+    };
+    setError(null);
+    setProgress(0);
+    xhr.send(file);
+  }
+
+  const busy = progress !== null;
   return (
-    <ActionForm action={addGuideMediaAction.bind(null, guideId)} resetOnSuccess className="space-y-3">
+    <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-        <FileField
-          label="فیلم یا عکس"
-          accept="video/mp4,video/quicktime,video/webm,image/png,image/jpeg,image/webp"
-          required
-          hint={`فیلم MP4، MOV یا WebM، یا عکس JPG، PNG، WebP؛ حداکثر ${maxMb} مگابایت`}
-        />
-        <TextField label="شرح کوتاه (اختیاری)" name="caption" hint="مثلاً «نمای از کنار»" />
+        <div data-field="file">
+          <span className="mb-1.5 block text-sm font-semibold text-ink">
+            فیلم یا عکس <span className="text-danger">*</span>
+          </span>
+          <label
+            className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed px-4 py-6 text-center transition-colors duration-150 hover:border-brand-500 hover:bg-brand-50/50 has-[input:focus-visible]:border-brand-600 ${
+              error ? "border-danger/60 bg-danger-50/40" : "border-line-control bg-white"
+            }`}
+          >
+            <input ref={input} type="file" accept={ACCEPT} disabled={busy} className="sr-only" onChange={(e) => choose(e.currentTarget.files?.[0] ?? null)} />
+            {file ? (
+              <>
+                <span className="max-w-full truncate font-semibold text-ink">{file.name}</span>
+                <span className="num text-xs text-ink-muted">{toFaDigits((file.size / 1024 / 1024).toFixed(1))} مگابایت · برای تغییر کلیک کنید</span>
+              </>
+            ) : (
+              <>
+                <span className="font-semibold text-brand-700">انتخاب فایل</span>
+                <span className="text-xs text-ink-muted">برای انتخاب کلیک کنید</span>
+              </>
+            )}
+          </label>
+          <p className="mt-1.5 text-xs text-ink-muted">فیلم MP4، MOV یا WebM، یا عکس JPG، PNG، WebP؛ حداکثر {toFaDigits(maxMb)} مگابایت</p>
+          {error ? (
+            <p role="alert" className="mt-1.5 text-sm text-danger">
+              {error}
+            </p>
+          ) : null}
+        </div>
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-semibold text-ink">شرح کوتاه (اختیاری)</span>
+          <input
+            value={caption}
+            onChange={(e) => setCaption(e.currentTarget.value)}
+            disabled={busy}
+            maxLength={300}
+            className="field-control w-full rounded-[10px] border border-line-control bg-white px-3.5 py-2.5 text-[15px] text-ink outline-none focus:border-brand-600 focus:ring-4 focus:ring-brand-600/12"
+          />
+          <span className="mt-1.5 block text-xs text-ink-muted">مثلاً «نمای از کنار»</span>
+        </label>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <SubmitButton>بارگذاری</SubmitButton>
+      {busy ? (
+        <div role="progressbar" aria-label="پیشرفت بارگذاری" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} className="space-y-1">
+          <div className="h-2 overflow-hidden rounded-full bg-surface-sunk">
+            <div className="h-full rounded-full bg-brand-600 transition-[width] duration-200" style={{ width: `${progress}%` }} />
+          </div>
+          <p className="num text-xs text-ink-muted">
+            در حال بارگذاری… {toFaDigits(progress)}٪{progress === 100 ? " · در حال ذخیره" : ""}
+          </p>
+        </div>
+      ) : null}
+      <button type="button" onClick={upload} disabled={busy || !file} aria-busy={busy || undefined} className="btn btn-primary">
+        {busy ? <span aria-hidden className="btn-spinner" /> : null}
+        بارگذاری
+      </button>
+    </div>
+  );
+}
+
+/** «حذف تمرین»: for whoever made it, or the center admin; asks for an explicit tick. */
+export function DeleteGuideForm({ guideId }: { guideId: string }) {
+  return (
+    <details className="group">
+      <summary className="cursor-pointer list-none text-sm font-semibold text-danger hover:underline">حذف تمرین</summary>
+      <ActionForm action={deleteGuideAction.bind(null, guideId)} className="mt-3 space-y-3 rounded-xl bg-surface p-3 ring-1 ring-line-soft">
+        <p className="text-sm leading-7 text-ink-muted">
+          تمرین با همه‌ی فیلم‌ها و عکس‌هایش حذف می‌شود. تمرین‌هایی که با آن تجویز شده‌اند می‌مانند، ولی دیگر فیلم ندارند. اگر فقط نمی‌خواهید در فهرست باشد، «بایگانی» را بزنید.
+        </p>
+        <ConfirmCheck>این تمرین و فایل‌هایش حذف شود.</ConfirmCheck>
+        <SubmitButton variant="danger">حذف تمرین</SubmitButton>
         <FormMessage />
-      </div>
+      </ActionForm>
+    </details>
+  );
+}
+
+/** The center admin shows (or stops showing) a guide to other centers. */
+export function ShareGuideButton({ guideId, shared }: { guideId: string; shared: boolean }) {
+  return (
+    <ActionForm action={setGuideSharedAction.bind(null, guideId, !shared)}>
+      <SmallSubmit>{shared ? "توقف نمایش به مراکز دیگر" : "نمایش به مراکز دیگر"}</SmallSubmit>
+    </ActionForm>
+  );
+}
+
+export function AdoptGuideButton({ guideId }: { guideId: string }) {
+  return (
+    <ActionForm action={adoptGuideAction.bind(null, guideId)}>
+      <SubmitButton>افزودن به فیلم‌های مرکز ما</SubmitButton>
     </ActionForm>
   );
 }

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, pgTable, text, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgTable, text, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { pk, tracking, tstz } from "./columns";
 import { rehabilitationEpisodes } from "./clinical";
 import { files } from "./files";
@@ -20,10 +20,16 @@ export const exerciseGuides = pgTable(
     title: text("title").notNull(),
     description: text("description"),
     status: text("status").notNull().default("active"),
+    /** The center admin shows this guide to other centers, which may add it to their own library. */
+    shared: boolean("shared").notNull().default(false),
+    /** A guide added from another center's shared library: the original it was copied from. */
+    sourceGuideId: uuid("source_guide_id"),
     ...tracking(),
   },
   (t) => [
     unique("exercise_guides_org_id_uq").on(t.organizationId, t.id),
+    index("exercise_guides_shared_idx").on(t.shared).where(sql`${t.shared}`),
+    uniqueIndex("exercise_guides_adopted_uq").on(t.organizationId, t.sourceGuideId),
     check("exercise_guides_title_chk", sql`length(trim(${t.title})) > 0`),
     check("exercise_guides_status_chk", sql`${t.status} in ('active', 'archived')`),
     index("exercise_guides_org_idx").on(t.organizationId, t.status),
