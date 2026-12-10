@@ -1,16 +1,26 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 /**
  * Elements marked `data-reveal` start hidden and ease in as they scroll into view, once each.
- * The `data-sr` flag on <html> that hides them is set by RevealBoot before the first paint; if this
- * script never runs, RevealBoot's timer takes the flag off again, so nothing stays hidden.
+ * The `data-sr` flag on <html> that hides them is set before first paint by the `reveal-boot`
+ * script in RootLayout (and ensured before paint on client navigations here). If JS never runs,
+ * the boot timer removes `data-sr` so nothing stays hidden.
  */
 export function ScrollReveal() {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     (window as unknown as { __revealOk?: boolean }).__revealOk = true;
+    root.dataset.sr = "";
+    return () => {
+      delete root.dataset.sr;
+      (window as unknown as { __revealOk?: boolean }).__revealOk = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
     const items = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
     if (!("IntersectionObserver" in window)) {
       delete root.dataset.sr;
@@ -30,15 +40,4 @@ export function ScrollReveal() {
     return () => observer.disconnect();
   }, []);
   return null;
-}
-
-/** Inline, before the content: hide reveal targets before paint, with a safety timeout. */
-export function RevealBoot() {
-  return (
-    <script
-      dangerouslySetInnerHTML={{
-        __html: "document.documentElement.dataset.sr='';setTimeout(function(){if(!window.__revealOk)delete document.documentElement.dataset.sr},2500);",
-      }}
-    />
-  );
 }

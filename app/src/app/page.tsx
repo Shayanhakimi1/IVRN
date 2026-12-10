@@ -5,7 +5,7 @@ import Link from "next/link";
 import { PromoBanner } from "@/ui/banners";
 import { CalendarIcon, ChartIcon, PawIcon, PulseIcon, ReceiptIcon, ReferralIcon, ShieldIcon } from "@/ui/icons";
 import { BalanceBallDogIllustration, BrandMark, ClinicIllustration, ClipboardIllustration, ReferralIllustration } from "@/ui/illustrations";
-import { RevealBoot, ScrollReveal } from "@/ui/scroll-reveal";
+import { ScrollReveal } from "@/ui/scroll-reveal";
 
 /** The hero photo (public/hero.webp); without it the hero shows the illustration. */
 const HERO_PHOTO = ["hero.webp", "hero.jpg", "hero.png"].map((f) => `/${f}`).find((f) => existsSync(path.join(process.cwd(), "public", f)));
@@ -57,7 +57,6 @@ function HeroText() {
 export default function Home() {
   return (
     <div className="min-h-dvh overflow-x-clip bg-surface">
-      <RevealBoot />
       <ScrollReveal />
       <a href="#main" className="skip-link">
         رفتن به محتوا

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import Script from "next/script";
 import { Toaster } from "@/ui/toast";
 import "./globals.css";
 
@@ -25,6 +26,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="fa" dir="rtl" className={`${vazirmatn.variable} h-full antialiased`} suppressHydrationWarning>
       <body className="min-h-full bg-surface font-sans text-ink">
+        <Script id="reveal-boot" strategy="beforeInteractive">
+          {`if(location.pathname==="/"){document.documentElement.dataset.sr="";setTimeout(function(){if(!window.__revealOk)delete document.documentElement.dataset.sr},2500);}`}
+        </Script>
         {children}
         <Toaster />
       </body>
