@@ -62,7 +62,18 @@ export const organizations = pgTable(
     /** The platform admin decides which centers may upload training videos and photos (owner, 12 آبان ۱۴۰۵). */
     exerciseUploadAllowed: boolean("exercise_upload_allowed").notNull().default(true),
     settings: jsonb("settings")
-      .$type<{ slotMinutes?: number; therapistCanEditFees?: boolean; reassessmentIntervalDays?: number; smsReminders?: boolean; smsReferrals?: boolean; registeredByClinician?: boolean }>()
+      .$type<{
+        slotMinutes?: number;
+        therapistCanEditFees?: boolean;
+        reassessmentIntervalDays?: number;
+        smsReminders?: boolean;
+        smsReferrals?: boolean;
+        smsReferralFollowup?: boolean;
+        smsReferralFollowupRepeatDays?: number;
+        smsReferralFollowupMaxCount?: number;
+        smsReferralFollowupTherapistIds?: string[];
+        registeredByClinician?: boolean;
+      }>()
       .notNull()
       .default(sql`'{}'::jsonb`),
     ...tracking(),

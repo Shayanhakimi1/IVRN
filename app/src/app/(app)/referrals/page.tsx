@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getReferralAccess, listReferrals } from "@/modules/referrals/service";
 import { REFERRAL_STATUSES } from "@/shared/db/schema/codes";
-import { formatDateTimeFa, toFaDigits } from "@/shared/dates/jalali";
+import { formatDateTimeFa, formatJalali, toFaDigits } from "@/shared/dates/jalali";
+import { addDaysIso } from "@/shared/dates/zoned";
 import { requireUser } from "@/shared/http/guard";
 import { ButtonLink, Card, EmptyState, Loading, PageHeader, PetAvatar, StatusBadge, Table, Td, Tr } from "@/ui/components";
 import { ImageIcon, PlusIcon } from "@/ui/icons";
@@ -134,6 +135,11 @@ async function Referrals({ searchParams }: { searchParams: PageProps<"/referrals
                     <StatusBadge tone={REFERRAL_TONE[r.status as keyof typeof REFERRAL_TONE] ?? "neutral"} live={r.status === "submitted"}>
                       {label("referralStatus", r.status)}
                     </StatusBadge>
+                    {inbox && r.status === "submitted" && r.followupDays && r.followupBaseDate ? (
+                      <span className="mt-1 block text-xs text-ink-muted">
+                        پیگیری {r.followupDays === 7 ? "۱ هفته" : "۲ هفته"} · <span className="num">{formatJalali(addDaysIso(r.followupBaseDate, r.followupDays))}</span>
+                      </span>
+                    ) : null}
                   </Td>
                 </Tr>
               ))}

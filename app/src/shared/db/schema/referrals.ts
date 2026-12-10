@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, date, foreignKey, index, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { check, date, foreignKey, index, integer, jsonb, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { IMAGING_KINDS, REFERRAL_STATUSES } from "./codes";
 import { oneOf, pk, tracking, tstz } from "./columns";
 import { patients, rehabilitationEpisodes } from "./clinical";
@@ -43,6 +43,15 @@ export const referrals = pgTable(
     decisionReason: text("decision_reason"),
     acceptedPatientId: uuid("accepted_patient_id"),
     acceptedEpisodeId: uuid("accepted_episode_id"),
+    /** Follow-up reminder delay (7 or 14 days) chosen by the receiving center or therapist. */
+    followupDays: integer("followup_days"),
+    /** Local YYYY-MM-DD date in the target center's timezone when follow-up was scheduled. */
+    followupBaseDate: date("followup_base_date", { mode: "string" }),
+    followupSetAt: tstz("followup_set_at"),
+    followupSetBy: uuid("followup_set_by").references(() => users.id),
+    followupSentCount: integer("followup_sent_count").notNull().default(0),
+    followupLastSentAt: tstz("followup_last_sent_at"),
+    followupLastSentDate: date("followup_last_sent_date", { mode: "string" }),
     ...tracking(),
   },
   (t) => [
@@ -56,8 +65,11 @@ export const referrals = pgTable(
     check("referrals_status_chk", sql`${t.status} in (${oneOf(REFERRAL_STATUSES)})`),
     check("referrals_declined_chk", sql`${t.status} <> 'declined' or length(trim(coalesce(${t.decisionReason}, ''))) > 0`),
     check("referrals_accepted_chk", sql`${t.status} <> 'accepted' or ${t.acceptedEpisodeId} is not null`),
+    check("referrals_followup_days_chk", sql`${t.followupDays} is null or ${t.followupDays} in (7, 14)`),
+    check("referrals_followup_count_chk", sql`${t.followupSentCount} >= 0`),
     index("referrals_inbox_idx").on(t.targetOrganizationId, t.status, t.submittedAt),
     index("referrals_sent_idx").on(t.sourceOrganizationId, t.createdBy, t.submittedAt),
+    index("referrals_followup_idx").on(t.targetOrganizationId, t.followupBaseDate).where(sql`${t.status} = 'submitted' and ${t.followupDays} is not null`),
   ],
 );
 

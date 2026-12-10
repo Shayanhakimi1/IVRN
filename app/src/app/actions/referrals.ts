@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { checkClinicalImage, type Upload } from "@/modules/files/service";
-import { acceptReferral, addReferralImage, cancelReferral, createReferral, declineReferral } from "@/modules/referrals/service";
+import { acceptReferral, addReferralImage, cancelReferral, createReferral, declineReferral, scheduleReferralFollowup } from "@/modules/referrals/service";
 import { AppError, errors, isAppError } from "@/shared/errors/app-error";
 import { formToObject, runAction, type ActionState } from "@/shared/http/action";
 
@@ -108,6 +108,21 @@ export async function cancelReferralAction(referralId: string): Promise<ActionSt
   if (state?.ok) {
     refresh();
     return { ok: true, message: "ارجاع لغو شد." };
+  }
+  return state;
+}
+
+export async function scheduleReferralFollowupAction(referralId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const days = fd.get("days");
+  const { state, result } = await runAction((ctx) => scheduleReferralFollowup(ctx, referralId, { days }));
+  if (state?.ok) {
+    refresh();
+    return {
+      ok: true,
+      message: result?.followupDays
+        ? `پیگیری ارجاع برای ${result.followupDays === 7 ? "۱ هفته" : "۲ هفته"} بعد ثبت شد.`
+        : "زمان‌بندی پیگیری لغو شد.",
+    };
   }
   return state;
 }

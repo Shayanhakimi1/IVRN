@@ -6,10 +6,11 @@ import { z } from "zod";
 import { auditFromCtx, recordAudit } from "@/modules/audit/service";
 import { requireOrg, requirePermission, type AuthContext } from "@/modules/auth/context";
 import { getDb, type Executor } from "@/shared/db/client";
-import { memberships, organizations, smsMessages, smsTemplates, users } from "@/shared/db/schema";
+import { memberships, organizations, referrals, smsMessages, smsTemplates, users } from "@/shared/db/schema";
 import { SMS_KINDS } from "@/shared/db/schema/codes";
 import { isoToJalaliParts, toFaDigits } from "@/shared/dates/jalali";
 import { addDaysIso, utcToZoned, zonedDayRange } from "@/shared/dates/zoned";
+import { errors } from "@/shared/errors/app-error";
 import { logger } from "@/shared/logging/logger";
 import { formBoolean, mobile, parseInput, toLatinDigits } from "@/shared/validation/text";
 import { getCredit, sendPattern, smsProvider } from "./provider";
@@ -45,6 +46,12 @@ export const SMS_TEMPLATES: Record<SmsKind, { title: string; text: string; vars:
     text: "ارجاع بیمار {0} توسط {1} پذیرفته نشد. علت را در سامانه پت فیزیو ببینید.\nvetrehabiran.org",
     vars: ["نام حیوان", "مرکز فیزیوتراپی"],
     recipients: "ارجاع‌دهنده و مدیر مرکز ارجاع‌دهنده",
+  },
+  referral_followup: {
+    title: "پیگیری ارجاع",
+    text: "یادآوری پیگیری ارجاع: بیمار {0} (سرپرست: {1}، تماس: {2}) از {3}. لطفاً برای تایید وقت تماس بگیرید و وضعیت را در پت فیزیو ثبت کنید.\nvetrehabiran.org",
+    vars: ["نام حیوان", "نام سرپرست", "موبایل سرپرست", "مرکز ارجاع‌دهنده"],
+    recipients: "مدیر مرکز و درمانگرِ مشخص‌شده (به‌علاوه درمانگرهای انتخاب‌شده در تنظیمات پیامک مرکز)",
   },
 };
 
@@ -275,11 +282,110 @@ export async function flushQueue(limit = 50) {
   return stats;
 }
 
+/**
+ * Follow-up SMS for open referrals (`submitted`) whose scheduled 7- or 14-day follow-up date has
+ * arrived (or whose repeat interval has elapsed). Sent during daytime hours (09:00–21:00 local)
+ * to the center's admin(s), the target therapist (or setting clinician when unaddressed), and any
+ * therapists explicitly selected by the center admin in SMS settings — never all therapists.
+ */
+export async function queueReferralFollowups(now = new Date()) {
+  const db = getDb();
+  const tpl = (await templateMap(db)).get("referral_followup");
+  if (!tpl?.bodyId || !tpl.enabled || !smsProvider().configured) return 0;
+  const orgs = await db
+    .select({ id: organizations.id, tz: organizations.timezone, settings: organizations.settings })
+    .from(organizations)
+    .where(
+      and(
+        eq(organizations.approvalStatus, "approved"),
+        eq(organizations.status, "active"),
+        eq(organizations.acceptsReferrals, true),
+        sql`coalesce(${organizations.settings}->>'smsReferralFollowup', 'true') <> 'false'`,
+      ),
+    );
+  let queued = 0;
+  for (const o of orgs) {
+    const local = utcToZoned(now, o.tz);
+    const hour = Number(local.time.slice(0, 2));
+    if (hour < REMINDER_HOURS.from || hour >= REMINDER_HOURS.to) continue;
+    const repeatDays = Math.min(30, Math.max(1, Math.trunc(o.settings?.smsReferralFollowupRepeatDays ?? 1)));
+    const maxCount = Math.min(10, Math.max(1, Math.trunc(o.settings?.smsReferralFollowupMaxCount ?? 3)));
+    const extraTherapistIds = Array.isArray(o.settings?.smsReferralFollowupTherapistIds) ? o.settings.smsReferralFollowupTherapistIds : [];
+
+    const candidates = await db
+      .select({ id: referrals.id })
+      .from(referrals)
+      .where(
+        and(
+          eq(referrals.targetOrganizationId, o.id),
+          eq(referrals.status, "submitted"),
+          isNotNull(referrals.followupDays),
+          isNotNull(referrals.followupBaseDate),
+          sql`${referrals.followupSentCount} < ${maxCount}`,
+        ),
+      );
+    if (candidates.length === 0) continue;
+
+    for (const cand of candidates) {
+      queued += await db.transaction(async (tx) => {
+        const [r] = await tx.select().from(referrals).where(eq(referrals.id, cand.id)).for("update");
+        if (!r || r.status !== "submitted" || !r.followupDays || !r.followupBaseDate || r.followupSentCount >= maxCount) return 0;
+        const dueDate =
+          r.followupSentCount === 0 ? addDaysIso(r.followupBaseDate, r.followupDays) : addDaysIso(r.followupLastSentDate ?? r.followupBaseDate, repeatDays);
+        if (local.dateIso < dueDate) return 0;
+
+        const admins = await membersByRole(tx, o.id, ["org_admin"]);
+        const therapistIdSet = new Set<string>(extraTherapistIds);
+        if (r.targetTherapistId) {
+          therapistIdSet.add(r.targetTherapistId);
+        } else if (r.followupSetBy) {
+          const [setter] = await tx
+            .select({ userId: memberships.userId })
+            .from(memberships)
+            .where(and(eq(memberships.organizationId, o.id), eq(memberships.userId, r.followupSetBy), eq(memberships.status, "active"), eq(memberships.roleCode, "clinician")));
+          if (setter) therapistIdSet.add(setter.userId);
+        }
+        const therapistIds = [...therapistIdSet];
+        const selectedTherapists = therapistIds.length
+          ? await tx
+              .select({ userId: users.id, mobile: users.mobile, name: users.fullName })
+              .from(memberships)
+              .innerJoin(users, eq(users.id, memberships.userId))
+              .where(and(eq(memberships.organizationId, o.id), eq(memberships.status, "active"), eq(users.status, "active"), inArray(users.id, therapistIds)))
+          : [];
+
+        const [source] = await tx.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, r.sourceOrganizationId));
+        const sourceName = r.sourceOrganizationId === o.id ? "بخش جراحی همین مرکز" : (source?.name ?? "مرکز دیگر");
+        const rawOwnerMobile = typeof r.payload?.owner?.mobile === "string" ? r.payload.owner.mobile : null;
+        const normalizedOwnerMobile = normalizeMobile(rawOwnerMobile);
+        const ownerMobileArg = normalizedOwnerMobile ? toFaDigits(normalizedOwnerMobile) : "ثبت نشده";
+        const attemptNum = r.followupSentCount + 1;
+
+        const inserted = await enqueueSms(tx, {
+          organizationId: o.id,
+          kind: "referral_followup",
+          recipients: [...admins, ...selectedTherapists],
+          args: [r.petName, r.ownerName, ownerMobileArg, sourceName],
+          dedupeKey: `referral_followup:${r.id}:${r.followupBaseDate}:${r.followupDays}:${attemptNum}`,
+          subject: `referral:${r.id}`,
+        });
+        await tx
+          .update(referrals)
+          .set({ followupSentCount: attemptNum, followupLastSentAt: now, followupLastSentDate: local.dateIso })
+          .where(eq(referrals.id, r.id));
+        return inserted;
+      });
+    }
+  }
+  return queued;
+}
+
 /** One round of the runner (systemd timer → /api/internal/sms/run). */
 export async function runSms(now = new Date()) {
   const reminders = await queueAppointmentReminders(now);
+  const followups = await queueReferralFollowups(now);
   const flushed = await flushQueue();
-  return { reminders, ...flushed };
+  return { reminders, followups, ...flushed };
 }
 
 // ---------------------------------------------------------------------------
@@ -333,6 +439,7 @@ export const smsTemplatesInput = z.object({
   referral_received: templateInput,
   referral_accepted: templateInput,
   referral_declined: templateInput,
+  referral_followup: templateInput,
 });
 
 export async function saveSmsTemplates(ctx: AuthContext, raw: unknown) {
@@ -353,6 +460,7 @@ const SAMPLE_ARGS: Record<SmsKind, string[]> = {
   referral_received: ["رکسی", "سارا امیری", "کلینیک نمونه"],
   referral_accepted: ["رکسی", "سارا امیری", "مرکز نمونه"],
   referral_declined: ["رکسی", "مرکز نمونه"],
+  referral_followup: ["رکسی", "سارا امیری", "۰۹۱۲۱۲۳۴۵۶۷", "کلینیک نمونه"],
 };
 
 export const testSmsInput = z.object({ kind: z.enum(SMS_KINDS), mobile: mobile() });
@@ -375,7 +483,7 @@ export async function sendTestSms(ctx: AuthContext, raw: unknown) {
 export async function getOrgSms(ctx: AuthContext) {
   const c = requireOrg(ctx, "org.manage");
   const db = getDb();
-  const [[o], recent, templates] = await Promise.all([
+  const [[o], recent, templates, clinicians] = await Promise.all([
     db.select({ settings: organizations.settings, phone: organizations.phone }).from(organizations).where(eq(organizations.id, c.organizationId)),
     db
       .select({ id: smsMessages.id, kind: smsMessages.kind, mobile: smsMessages.recipientMobile, name: smsMessages.recipientName, status: smsMessages.status, error: smsMessages.error, createdAt: smsMessages.createdAt, args: smsMessages.args })
@@ -384,27 +492,85 @@ export async function getOrgSms(ctx: AuthContext) {
       .orderBy(desc(smsMessages.createdAt))
       .limit(50),
     db.select({ kind: smsTemplates.kind }).from(smsTemplates).where(and(isNotNull(smsTemplates.bodyId), eq(smsTemplates.enabled, true))),
+    db
+      .select({ id: users.id, fullName: users.fullName, mobile: users.mobile })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(memberships.organizationId, c.organizationId), eq(memberships.status, "active"), eq(memberships.roleCode, "clinician"), eq(users.status, "active")))
+      .orderBy(users.fullName),
   ]);
+  const selectedSet = new Set(Array.isArray(o?.settings?.smsReferralFollowupTherapistIds) ? o.settings.smsReferralFollowupTherapistIds : []);
   return {
     reminders: o?.settings?.smsReminders !== false,
     referrals: o?.settings?.smsReferrals !== false,
+    referralFollowup: o?.settings?.smsReferralFollowup !== false,
+    referralFollowupRepeatDays: o?.settings?.smsReferralFollowupRepeatDays ?? 1,
+    referralFollowupMaxCount: o?.settings?.smsReferralFollowupMaxCount ?? 3,
+    referralFollowupTherapistIds: [...selectedSet],
+    clinicians: clinicians.map((cl) => ({ ...cl, selected: selectedSet.has(cl.id) })),
     phone: o?.phone ?? null,
     active: smsProvider().configured ? templates.map((t) => t.kind as SmsKind) : [],
     recent,
   };
 }
 
-export const orgSmsInput = z.object({ smsReminders: formBoolean().default(false), smsReferrals: formBoolean().default(false) });
+const intRange = (min: number, max: number, def: number, label: string) =>
+  z.preprocess(
+    (v) => (v === "" || v == null ? def : toLatinDigits(String(v)).trim()),
+    z.coerce.number().int(`${label} باید عدد صحیح باشد.`).min(min, `${label} باید حداقل ${toFaDigits(min)} باشد.`).max(max, `${label} باید حداکثر ${toFaDigits(max)} باشد.`),
+  );
+
+export const orgSmsInput = z.object({
+  smsReminders: formBoolean().default(false),
+  smsReferrals: formBoolean().default(false),
+  smsReferralFollowup: formBoolean().default(false),
+  smsReferralFollowupRepeatDays: intRange(1, 30, 1, "فاصله‌ی تکرار").default(1),
+  smsReferralFollowupMaxCount: intRange(1, 10, 3, "حداکثر تعداد ارسال").default(3),
+  smsReferralFollowupTherapistIds: z.array(z.uuid()).max(200).default([]),
+});
 
 export async function saveOrgSms(ctx: AuthContext, raw: unknown) {
   const c = requireOrg(ctx, "org.manage");
   const input = parseInput(orgSmsInput, raw);
+  const uniqueIds = [...new Set(input.smsReferralFollowupTherapistIds)];
   await getDb().transaction(async (tx) => {
+    if (uniqueIds.length > 0) {
+      const valid = await tx
+        .select({ userId: memberships.userId })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(
+          and(
+            eq(memberships.organizationId, c.organizationId),
+            eq(memberships.status, "active"),
+            eq(memberships.roleCode, "clinician"),
+            eq(users.status, "active"),
+            inArray(memberships.userId, uniqueIds),
+          ),
+        );
+      if (valid.length !== uniqueIds.length) {
+        throw errors.validation([{ field: "smsReferralFollowupTherapistIds", rule: "exists", message: "برخی درمانگرهای انتخاب‌شده در این مرکز فعال نیستند." }]);
+      }
+    }
+    const payload = { ...input, smsReferralFollowupTherapistIds: uniqueIds };
     await tx
       .update(organizations)
-      .set({ settings: sql`${organizations.settings} || ${JSON.stringify(input)}::jsonb`, updatedAt: new Date(), updatedBy: c.userId })
+      .set({ settings: sql`${organizations.settings} || ${JSON.stringify(payload)}::jsonb`, updatedAt: new Date(), updatedBy: c.userId })
       .where(eq(organizations.id, c.organizationId));
-    await recordAudit(tx, { ...auditFromCtx(c), action: "organization.sms.update", entityType: "organization", entityId: c.organizationId, metadata: input });
+    await recordAudit(tx, {
+      ...auditFromCtx(c),
+      action: "organization.sms.update",
+      entityType: "organization",
+      entityId: c.organizationId,
+      metadata: {
+        smsReminders: input.smsReminders,
+        smsReferrals: input.smsReferrals,
+        smsReferralFollowup: input.smsReferralFollowup,
+        smsReferralFollowupRepeatDays: input.smsReferralFollowupRepeatDays,
+        smsReferralFollowupMaxCount: input.smsReferralFollowupMaxCount,
+        therapistCount: uniqueIds.length,
+      },
+    });
   });
 }
 

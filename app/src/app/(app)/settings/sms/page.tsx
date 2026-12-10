@@ -41,7 +41,14 @@ async function OrgSms() {
         </NoticeBanner>
       ) : null}
       <Card title="ارسال خودکار">
-        <OrgSmsForm reminders={data.reminders} referrals={data.referrals} />
+        <OrgSmsForm
+          reminders={data.reminders}
+          referrals={data.referrals}
+          referralFollowup={data.referralFollowup}
+          repeatDays={data.referralFollowupRepeatDays}
+          maxCount={data.referralFollowupMaxCount}
+          clinicians={data.clinicians}
+        />
       </Card>
       <Card title="پیامک‌های اخیر مرکز" description="۵۰ پیامک آخر.">
         {data.recent.length === 0 ? (
@@ -56,7 +63,13 @@ async function OrgSms() {
                   {m.name ?? "—"}
                   <span className="ltr num block text-xs text-ink-faint">{toFaDigits(m.mobile)}</span>
                 </Td>
-                <Td className="text-sm text-ink-soft">{m.kind === "appointment_reminder" ? `${m.args[1]} · ${m.args[2]} ساعت ${m.args[3]}` : m.args[0]}</Td>
+                <Td className="text-sm text-ink-soft">
+                  {m.kind === "appointment_reminder"
+                    ? `${m.args[1]} · ${m.args[2]} ساعت ${m.args[3]}`
+                    : m.kind === "referral_followup"
+                      ? `${m.args[0]} · ${m.args[1]}`
+                      : m.args[0]}
+                </Td>
                 <Td>
                   <StatusBadge tone={SMS_STATUS_TONE[m.status as keyof typeof SMS_STATUS_TONE] ?? "neutral"}>{label("smsStatus", m.status)}</StatusBadge>
                   {m.error && m.status !== "sent" ? <span className="mt-1 block max-w-64 text-xs text-ink-muted">{m.error}</span> : null}

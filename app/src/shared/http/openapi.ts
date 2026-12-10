@@ -7,7 +7,7 @@ import { modalityDefinitionInput } from "@/modules/modalities/service";
 import { markReadInput } from "@/modules/notifications/service";
 import { createExportInput } from "@/modules/exports/service";
 import { createMemberAccountInput } from "@/modules/memberships/service";
-import { acceptReferralInput, createReferralInput, declineReferralInput } from "@/modules/referrals/service";
+import { acceptReferralInput, createReferralInput, declineReferralInput, scheduleReferralFollowupInput } from "@/modules/referrals/service";
 import { goalInput, goalUpdateInput } from "@/modules/goals/service";
 import { measureInput } from "@/modules/measures/service";
 import { fieldInput, sectionsInput, templateInput } from "@/modules/templates/service";
@@ -297,7 +297,7 @@ export const ENDPOINTS: Endpoint[] = [
   { method: "post", path: "/referrals", summary: "ارجاع برای فیزیوتراپی (فیلدهای فرم پذیرش)", tag: "referrals", access: "referral.create", body: createReferralInput, status: 201 },
   { method: "get", path: "/referral-targets", summary: "مراکز پذیرنده‌ی ارجاع و فیزیوتراپیست‌هایشان", tag: "referrals", access: "referral.create" },
   { method: "get", path: "/referrals/{id}", summary: "جزئیات ارجاع با تصاویر (لینک امضاشده)", tag: "referrals", access: "session" },
-  { method: "post", path: "/referrals/{id}/{action}", summary: "action: accept (پذیرش؛ پرونده و دوره ساخته می‌شود) | decline | cancel", tag: "referrals", access: "referral.receive", body: acceptReferralInput.or(declineReferralInput) },
+  { method: "post", path: "/referrals/{id}/{action}", summary: "action: accept (پذیرش؛ پرونده و دوره ساخته می‌شود) | decline | cancel | followup (۷ یا ۱۴ روز)", tag: "referrals", access: "referral.receive", body: acceptReferralInput.or(declineReferralInput).or(scheduleReferralFollowupInput) },
   { method: "post", path: "/referrals/{id}/images", summary: "تصویربرداری تشخیصی ارجاع (فقط ارجاع‌دهنده، پیش از تصمیم)", tag: "referrals", access: "referral.create", multipart: { file: "binary", kind: "radiograph | ultrasound | echocardiography | ct | mri | other", caption: "string", takenOn: "date" }, status: 201 },
   { method: "get", path: "/episodes/{id}/images", summary: "تصویربرداری تشخیصی دوره (فقط مشاهده)", tag: "referrals", access: "episode.read" },
   { method: "post", path: "/member-accounts", summary: "ساخت حساب عضو با لینک یک‌بارمصرف تعیین رمز", tag: "members", access: "member.manage", body: createMemberAccountInput, status: 201 },

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { acceptReferralAction, cancelReferralAction, declineReferralAction } from "@/app/actions/referrals";
+import { acceptReferralAction, cancelReferralAction, declineReferralAction, scheduleReferralFollowupAction } from "@/app/actions/referrals";
 import type { DuplicateCandidate } from "@/modules/patients/service";
 import { ActionForm, CheckboxGroup, FormMessage, JalaliDateField, SelectField, SubmitButton, TextAreaField, useFormCtx } from "../form";
 import { AlertIcon } from "../icons";
@@ -90,5 +90,46 @@ export function CancelReferralButton({ referralId }: { referralId: string }) {
       <SubmitButton variant="ghost-danger">لغو این ارجاع</SubmitButton>
       <FormMessage />
     </ActionForm>
+  );
+}
+
+export function ReferralFollowupForm({ referralId, currentDays }: { referralId: string; currentDays: number | null }) {
+  return (
+    <div className="space-y-3">
+      <ActionForm action={scheduleReferralFollowupAction.bind(null, referralId)} className="space-y-3">
+        <div className="flex flex-wrap gap-3">
+          {[
+            { days: 7, label: "۱ هفته بعد (۷ روز)" },
+            { days: 14, label: "۲ هفته بعد (۱۴ روز)" },
+          ].map((opt) => (
+            <label
+              key={opt.days}
+              className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-line-control bg-white px-4 py-2.5 text-sm font-medium text-ink has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50 has-[:checked]:font-bold has-[:checked]:text-brand-700"
+            >
+              <input
+                type="radio"
+                name="days"
+                value={String(opt.days)}
+                defaultChecked={currentDays === opt.days}
+                required
+                className="size-4 accent-brand-600"
+              />
+              <span>{opt.label}</span>
+            </label>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <SubmitButton variant="secondary">{currentDays ? "به‌روزرسانی زمان پیگیری" : "ثبت زمان پیگیری"}</SubmitButton>
+          <FormMessage />
+        </div>
+      </ActionForm>
+      {currentDays ? (
+        <ActionForm action={scheduleReferralFollowupAction.bind(null, referralId)}>
+          <input type="hidden" name="days" value="clear" />
+          <SubmitButton variant="ghost-danger">لغو یادآوری پیگیری</SubmitButton>
+          <FormMessage />
+        </ActionForm>
+      ) : null}
+    </div>
   );
 }

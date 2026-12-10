@@ -197,6 +197,13 @@
       "when": 1793694420598,
       "tag": "0027_exercise_sharing",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796906668040,
+      "tag": "0028_referral_followup_sms",
+      "breakpoints": true
     }
   ]
 }

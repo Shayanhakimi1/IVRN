@@ -8,9 +8,9 @@ import type { AuthContext } from "@/modules/auth/context";
 import { createEpisode } from "@/modules/episodes/service";
 import { updateCurrentOrganization } from "@/modules/organizations/service";
 import { createPatient } from "@/modules/patients/service";
-import { acceptReferral, createReferral, declineReferral } from "@/modules/referrals/service";
+import { acceptReferral, createReferral, declineReferral, scheduleReferralFollowup } from "@/modules/referrals/service";
 import { scheduleSession } from "@/modules/sessions/service";
-import { dayText, flushQueue, getOrgSms, getSmsAdmin, normalizeMobile, queueAppointmentReminders, saveOrgSms, saveSmsTemplates, sendTestSms } from "@/modules/sms/service";
+import { dayText, flushQueue, getOrgSms, getSmsAdmin, normalizeMobile, queueAppointmentReminders, queueReferralFollowups, saveOrgSms, saveSmsTemplates, sendTestSms } from "@/modules/sms/service";
 import { todayIso } from "@/shared/dates/jalali";
 import { addDaysIso, zonedToUtc } from "@/shared/dates/zoned";
 import { AppError } from "@/shared/errors/app-error";
@@ -32,7 +32,7 @@ vi.mock("@/modules/sms/provider", () => ({
 }));
 
 const err = async (p: Promise<unknown>) => (await p.then(() => null).catch((e) => e)) as AppError | null;
-const BODY = { appointment_reminder: 1001, referral_received: 1002, referral_accepted: 1003, referral_declined: 1004 } as const;
+const BODY = { appointment_reminder: 1001, referral_received: 1002, referral_accepted: 1003, referral_declined: 1004, referral_followup: 1005 } as const;
 
 let platform: AuthContext;
 let centerAdmin: AuthContext;
@@ -207,5 +207,105 @@ describe("administration", () => {
     expect(admin.templates.find((t) => t.kind === "appointment_reminder")).toMatchObject({ bodyId: BODY.appointment_reminder, enabled: true });
     expect(admin.last30).toMatchObject({ sent: 1, failed: 1 });
     expect((await err(saveOrgSms(physio, { smsReminders: "on" })))?.code).toBe("FORBIDDEN");
+  });
+});
+
+describe("referral follow-up SMS (7/14 days, repeats, therapist selection)", () => {
+  const atDay = (dayIso: string, hhmm = "11:00") => zonedToUtc(dayIso, hhmm, "Asia/Tehran");
+
+  it("sends on the chosen 7th day (09:00-21:00) only to admin + target therapist + admin-selected therapists, and repeats until decided", async () => {
+    const second = await addMember(centerAdmin, centerId, "clinician");
+    await addMember(centerAdmin, centerId, "clinician"); // third clinician (unselected)
+    // Admin selects `second` in addition to self (and leaves `third` unselected).
+    await saveOrgSms(centerAdmin, {
+      smsReminders: "on",
+      smsReferrals: "on",
+      smsReferralFollowup: "on",
+      smsReferralFollowupRepeatDays: "1",
+      smsReferralFollowupMaxCount: "3",
+      smsReferralFollowupTherapistIds: [second.userId],
+    });
+    const r = await createReferral(clinicAdmin, referral()); // targetTherapistId = physioId
+    await flushQueue();
+    fake.sent = [];
+
+    const sched = await scheduleReferralFollowup(physio, r.id, { days: 7 });
+    expect(sched.followupDays).toBe(7);
+    const base = sched.followupBaseDate!;
+    const day6 = addDaysIso(base, 6);
+    const day7 = addDaysIso(base, 7);
+    const day8 = addDaysIso(base, 8);
+    const day9 = addDaysIso(base, 9);
+    const day10 = addDaysIso(base, 10);
+
+    // Too early (day 6) or outside daytime hours on day 7 (08:00): nothing queued.
+    expect(await queueReferralFollowups(atDay(day6, "12:00"))).toBe(0);
+    expect(await queueReferralFollowups(atDay(day7, "08:00"))).toBe(0);
+
+    // Day 7 at 11:00: goes to admin, target therapist (physio), and admin-selected therapist (second), NOT third.
+    expect(await queueReferralFollowups(atDay(day7, "11:00"))).toBe(3);
+    // Same day again: idempotent, nothing more queued.
+    expect(await queueReferralFollowups(atDay(day7, "15:00"))).toBe(0);
+    await flushQueue();
+
+    const firstBatch = (await messages()).filter((m) => m.kind === "referral_followup");
+    expect(firstBatch.map((m) => m.recipient_mobile).sort()).toEqual(
+      [await mobileOf(centerAdmin.userId), await mobileOf(physioId), await mobileOf(second.userId)].sort(),
+    );
+    expect(firstBatch[0].args).toEqual(["جکی", "رضا کاظمی", "۰۹۱۲۱۲۳۴۵۰۰", "کلینیک ارجاع‌دهنده"]);
+    expect(firstBatch.every((m) => m.status === "sent")).toBe(true);
+    expect(fake.sent.filter((s) => s.bodyId === BODY.referral_followup)).toHaveLength(3);
+
+    // Day 8 (repeatDays = 1): second batch sent since still submitted.
+    expect(await queueReferralFollowups(atDay(day8, "10:00"))).toBe(3);
+    await flushQueue();
+
+    // Admin changes repeat interval to 2 days and maxCount to 3: day 9 must wait, day 10 sends 3rd batch.
+    await saveOrgSms(centerAdmin, {
+      smsReminders: "on",
+      smsReferrals: "on",
+      smsReferralFollowup: "on",
+      smsReferralFollowupRepeatDays: "2",
+      smsReferralFollowupMaxCount: "3",
+      smsReferralFollowupTherapistIds: [second.userId],
+    });
+    expect(await queueReferralFollowups(atDay(day9, "10:00"))).toBe(0);
+    expect(await queueReferralFollowups(atDay(day10, "10:00"))).toBe(3);
+    await flushQueue();
+
+    // Max count (3) reached: day 12 queues nothing.
+    expect(await queueReferralFollowups(atDay(addDaysIso(day10, 2), "10:00"))).toBe(0);
+    expect((await messages()).filter((m) => m.kind === "referral_followup")).toHaveLength(9);
+  });
+
+  it("stops follow-up SMS once accepted or declined, and general referrals never blast all clinicians", async () => {
+    await addMember(centerAdmin, centerId, "clinician"); // unselected clinician
+    await saveOrgSms(centerAdmin, {
+      smsReminders: "on",
+      smsReferrals: "on",
+      smsReferralFollowup: "on",
+      smsReferralFollowupRepeatDays: "1",
+      smsReferralFollowupMaxCount: "5",
+      smsReferralFollowupTherapistIds: [], // no extra therapists selected
+    });
+    // General referral (no targetTherapistId); centerAdmin schedules 14-day follow-up.
+    const r = await createReferral(clinicAdmin, referral({ targetTherapistId: null }));
+    const sched = await scheduleReferralFollowup(centerAdmin, r.id, { days: 14 });
+    const day14 = addDaysIso(sched.followupBaseDate!, 14);
+    expect(await queueReferralFollowups(atDay(day14, "12:00"))).toBe(1); // only centerAdmin, NOT physio or second!
+    await flushQueue();
+    const sent = (await messages()).filter((m) => m.kind === "referral_followup");
+    expect(sent.map((m) => m.recipient_mobile)).toEqual([await mobileOf(centerAdmin.userId)]);
+
+    // Once accepted, no more repeats are queued and scheduling follow-up is rejected.
+    await acceptReferral(physio, r.id, { primaryTrack: "orthopedics" });
+    expect((await err(scheduleReferralFollowup(centerAdmin, r.id, { days: 7 })))?.code).toBe("BUSINESS_RULE");
+    expect(await queueReferralFollowups(atDay(addDaysIso(day14, 1), "12:00"))).toBe(0);
+  });
+
+  it("rejects foreign therapist IDs in org SMS settings and sender scheduling follow-up", async () => {
+    const r = await createReferral(clinicAdmin, referral());
+    expect((await err(scheduleReferralFollowup(clinicAdmin, r.id, { days: 7 })))?.code).toBe("FORBIDDEN");
+    expect((await err(saveOrgSms(centerAdmin, { smsReferralFollowup: "on", smsReferralFollowupTherapistIds: [clinicAdmin.userId] })))?.code).toBe("VALIDATION_ERROR");
   });
 });

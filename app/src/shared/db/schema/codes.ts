@@ -116,6 +116,8 @@ export const GOAL_STATUSES = ["open", "achieved", "not_achieved", "cancelled"] a
 // ---------------------------------------------------------------------------
 export const REFERRAL_STATUSES = ["submitted", "accepted", "declined", "cancelled"] as const;
 export type ReferralStatus = (typeof REFERRAL_STATUSES)[number];
+export const REFERRAL_FOLLOWUP_DAYS = [7, 14] as const;
+export type ReferralFollowupDays = (typeof REFERRAL_FOLLOWUP_DAYS)[number];
 /** «تصویربرداری تشخیصی»: radiograph, ultrasound, echocardiography, CT, MRI, other. */
 export const IMAGING_KINDS = ["radiograph", "ultrasound", "echocardiography", "ct", "mri", "other"] as const;
 
@@ -141,9 +143,10 @@ export const NOTIFICATION_KINDS = [
 
 /**
  * SMS kinds (one provider pattern each): the owner's appointment reminder the day before, a new
- * referral for the receiving center, and the decision back to the referring side.
+ * referral for the receiving center, the decision back to the referring side, and follow-up
+ * reminders (7/14 days) for pending referrals.
  */
-export const SMS_KINDS = ["appointment_reminder", "referral_received", "referral_accepted", "referral_declined"] as const;
+export const SMS_KINDS = ["appointment_reminder", "referral_received", "referral_accepted", "referral_declined", "referral_followup"] as const;
 /** queued → sent | failed (after retries) | skipped (no pattern, turned off, or no provider). */
 export const SMS_STATUSES = ["queued", "sent", "failed", "skipped"] as const;
 

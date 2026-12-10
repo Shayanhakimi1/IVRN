@@ -22,7 +22,8 @@ import {
   users,
   type ReferralPayload,
 } from "@/shared/db/schema";
-import { CLINICAL_TRACKS, IMAGING_KINDS, REFERRAL_STATUSES, TRACK_CHOICES } from "@/shared/db/schema/codes";
+import { CLINICAL_TRACKS, IMAGING_KINDS, REFERRAL_FOLLOWUP_DAYS, REFERRAL_STATUSES, TRACK_CHOICES } from "@/shared/db/schema/codes";
+import { addDaysIso, utcToZoned } from "@/shared/dates/zoned";
 import { errors } from "@/shared/errors/app-error";
 import { optionalFaText, optionalIsoDate, optionalLongText, parseInput } from "@/shared/validation/text";
 
@@ -61,6 +62,15 @@ export const acceptReferralInput = z.object({
 
 export const declineReferralInput = z.object({
   reason: z.string().trim().min(3, "دلیل رد ارجاع را بنویسید.").max(1000),
+});
+
+export const scheduleReferralFollowupInput = z.object({
+  days: z.preprocess(
+    (v) => (v === "" || v == null || v === "clear" ? null : Number(v)),
+    z.union([z.literal(REFERRAL_FOLLOWUP_DAYS[0]), z.literal(REFERRAL_FOLLOWUP_DAYS[1]), z.null()], {
+      error: "بازه پیگیری باید ۱ هفته (۷ روز) یا ۲ هفته (۱۴ روز) باشد.",
+    }),
+  ),
 });
 
 const listInput = z.object({
@@ -345,6 +355,50 @@ export async function acceptReferral(ctx: AuthContext, referralId: string, raw: 
   return accepted;
 }
 
+/**
+ * Target center schedules (or changes/clears) a 7- or 14-day follow-up SMS reminder on an open
+ * referral so they remember to call the owner and confirm the appointment before accepting.
+ */
+export async function scheduleReferralFollowup(ctx: AuthContext, referralId: string, raw: unknown) {
+  const c = requireOrg(ctx, "referral.receive");
+  const input = parseInput(scheduleReferralFollowupInput, raw);
+  return getDb().transaction(async (tx) => {
+    const { r, side } = await load(tx, c, referralId, true);
+    if (side !== "target") throw errors.forbidden();
+    if (r.status !== "submitted") throw errors.businessRule("REFERRAL_DECIDED", "این ارجاع قبلاً بررسی شده است.");
+    const [org] = await tx.select({ timezone: organizations.timezone }).from(organizations).where(eq(organizations.id, c.organizationId));
+    const todayLocal = utcToZoned(new Date(), org?.timezone ?? "Asia/Tehran").dateIso;
+    const now = new Date();
+    const setting = input.days !== null;
+    await tx
+      .update(referrals)
+      .set({
+        followupDays: input.days,
+        followupBaseDate: setting ? todayLocal : null,
+        followupSetAt: setting ? now : null,
+        followupSetBy: setting ? c.userId : null,
+        followupSentCount: 0,
+        followupLastSentAt: null,
+        followupLastSentDate: null,
+        updatedAt: now,
+        updatedBy: c.userId,
+      })
+      .where(eq(referrals.id, r.id));
+    await recordAudit(tx, {
+      ...auditFromCtx(c),
+      action: setting ? "referral.followup.schedule" : "referral.followup.clear",
+      entityType: "referral",
+      entityId: r.id,
+      metadata: { days: input.days, baseDate: setting ? todayLocal : null },
+    });
+    return {
+      followupDays: input.days,
+      followupBaseDate: setting ? todayLocal : null,
+      followupDueDate: input.days ? addDaysIso(todayLocal, input.days) : null,
+    };
+  });
+}
+
 async function centerName(db: Executor, organizationId: string) {
   const [o] = await db.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, organizationId));
   return o?.name ?? "مرکز فیزیوتراپی";
@@ -358,6 +412,7 @@ const sourceOrg = alias(organizations, "source_org");
 const targetOrg = alias(organizations, "target_org");
 const creator = alias(users, "creator");
 const therapist = alias(users, "therapist");
+const followupSetter = alias(users, "followup_setter");
 
 const listColumns = {
   id: referrals.id,
@@ -366,6 +421,9 @@ const listColumns = {
   ownerName: referrals.ownerName,
   submittedAt: referrals.submittedAt,
   decidedAt: referrals.decidedAt,
+  followupDays: referrals.followupDays,
+  followupBaseDate: referrals.followupBaseDate,
+  followupSentCount: referrals.followupSentCount,
   createdBy: referrals.createdBy,
   sourceOrganizationId: referrals.sourceOrganizationId,
   targetOrganizationId: referrals.targetOrganizationId,
@@ -418,12 +476,20 @@ export async function getReferral(ctx: AuthContext, referralId: string) {
   const db = getDb();
   const { r, side } = await load(db, c, referralId);
   const [names] = await db
-    .select({ sourceName: sourceOrg.name, targetName: targetOrg.name, creatorName: creator.fullName, creatorMobile: creator.mobile, therapistName: therapist.fullName })
+    .select({
+      sourceName: sourceOrg.name,
+      targetName: targetOrg.name,
+      creatorName: creator.fullName,
+      creatorMobile: creator.mobile,
+      therapistName: therapist.fullName,
+      followupSetterName: followupSetter.fullName,
+    })
     .from(referrals)
     .innerJoin(sourceOrg, eq(sourceOrg.id, referrals.sourceOrganizationId))
     .innerJoin(targetOrg, eq(targetOrg.id, referrals.targetOrganizationId))
     .innerJoin(creator, eq(creator.id, referrals.createdBy))
     .leftJoin(therapist, eq(therapist.id, referrals.targetTherapistId))
+    .leftJoin(followupSetter, eq(followupSetter.id, referrals.followupSetBy))
     .where(eq(referrals.id, r.id));
   const images = await db
     .select({ id: clinicalImages.id, fileId: clinicalImages.fileId, kind: clinicalImages.kind, caption: clinicalImages.caption, takenOn: clinicalImages.takenOn, createdAt: clinicalImages.createdAt, mimeType: files.mimeType, originalName: files.originalName })

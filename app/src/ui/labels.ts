@@ -129,6 +129,7 @@ export const LABELS = {
     referral_received: "ارجاع جدید",
     referral_accepted: "پذیرش ارجاع",
     referral_declined: "رد ارجاع",
+    referral_followup: "پیگیری ارجاع",
   },
   smsStatus: {
     queued: "در صف",

@@ -6,13 +6,14 @@ import { can } from "@/modules/auth/context";
 import { listClinicians } from "@/modules/episodes/service";
 import { getReferral, listOwnFacilities } from "@/modules/referrals/service";
 import { formatDateTimeFa, formatJalali, todayIso, toFaDigits } from "@/shared/dates/jalali";
+import { addDaysIso } from "@/shared/dates/zoned";
 import { isAppError } from "@/shared/errors/app-error";
 import { requireUser } from "@/shared/http/guard";
 import { uploadReferralImageAction } from "@/app/actions/referrals";
 import { NoticeBanner, SectionBanner } from "@/ui/banners";
 import { Card, DefinitionList, Loading, StatusBadge } from "@/ui/components";
 import { ageText, label, labels } from "@/ui/labels";
-import { AcceptReferralForm, CancelReferralButton, DeclineReferralForm } from "@/ui/referrals/decision-forms";
+import { AcceptReferralForm, CancelReferralButton, DeclineReferralForm, ReferralFollowupForm } from "@/ui/referrals/decision-forms";
 import { ImageGallery, ImageUploadForm } from "@/ui/referrals/imaging";
 import { REFERRAL_TONE } from "@/ui/referrals/tone";
 import { ToastOnMount } from "@/ui/toast";
@@ -55,9 +56,11 @@ async function Referral({ params, searchParams }: { params: PageProps<"/referral
   const internal = r.sourceOrganizationId === r.targetOrganizationId;
   // Imaging comes from the referring surgeon; the physiotherapy side only views it.
   const canUpload = open && (!isTarget || r.createdBy === ctx.userId);
+  const canFollowup = isTarget && open && can(ctx, "referral.receive");
   const canAccept = isTarget && open && can(ctx, "episode.manage") && can(ctx, "patient.write");
   const [clinicians, facilities] = canAccept ? await Promise.all([listClinicians(ctx), listOwnFacilities(ctx)]) : [[], []];
   const imageErrors = Number(sp.imageErrors) || 0;
+  const followupDueDate = r.followupDays && r.followupBaseDate ? addDaysIso(r.followupBaseDate, r.followupDays) : null;
 
   return (
     <div className="space-y-6">
@@ -100,6 +103,27 @@ async function Referral({ params, searchParams }: { params: PageProps<"/referral
         >
           {isTarget ? "پرونده و دوره‌ی درمان ساخته شد و تصاویر ارجاع به دوره منتقل شد." : "بیمار در مرکز فیزیوتراپی پذیرش شد."}
         </NoticeBanner>
+      ) : null}
+
+      {canFollowup ? (
+        <Card
+          title="پیگیری تماس و تأیید وقت"
+          description="اگر سرپرست هنوز برای تعیین وقت تماس نگرفته است، یادآوری ۱ هفته یا ۲ هفته بعد را ثبت کنید تا در روز موعود پیامک یادآوری ارسال شود."
+        >
+          {followupDueDate ? (
+            <div className="mb-4 rounded-xl bg-surface px-4 py-3 text-sm ring-1 ring-line-soft">
+              <p className="font-bold text-ink">
+                یادآوری {r.followupDays === 7 ? "۱ هفته" : "۲ هفته"} بعد فعال است · سررسید:{" "}
+                <span className="num">{formatJalali(followupDueDate)}</span>
+              </p>
+              <p className="mt-1 text-xs text-ink-muted">
+                ثبت‌شده توسط {data.followupSetterName ?? "همکار مرکز"} در {formatDateTimeFa(r.followupSetAt)}
+                {r.followupSentCount > 0 ? ` · ${toFaDigits(r.followupSentCount)} نوبت پیامک ارسال شده` : " · در انتظار سررسید"}
+              </p>
+            </div>
+          ) : null}
+          <ReferralFollowupForm referralId={r.id} currentDays={r.followupDays ?? null} />
+        </Card>
       ) : null}
 
       {canAccept ? (
