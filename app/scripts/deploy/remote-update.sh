@@ -13,7 +13,7 @@ grep -q '^SMS_CRON_SECRET=' $ENV || echo "SMS_CRON_SECRET=$(openssl rand -hex 32
 
 LOCK_SUM=$(sha256sum $APP/package-lock.json | cut -d' ' -f1)
 if [ "$(cat /opt/webphysio/.lock-sum 2>/dev/null)" != "$LOCK_SUM" ]; then
-  echo "== npm ci"; as_app "npm ci --no-audit --no-fund >/dev/null"
+  echo "== npm ci"; as_app "npm ci --include=dev --no-audit --no-fund >/dev/null"
   echo "$LOCK_SUM" > /opt/webphysio/.lock-sum
 fi
 
