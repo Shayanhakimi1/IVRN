@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
   // `pg` and argon2 are native/server-only packages; keep them out of the bundle.
   serverExternalPackages: ["pg", "@node-rs/argon2", "pino"],
   experimental: {
+    agentUpgrade: "security",
     // Size build workers by available memory (the dev machine has little free virtual memory).
     memoryBasedWorkersCount: true,
     // Uploads go through Server Actions (default limit is 1 MB): clinician documents up to 8 MB,
