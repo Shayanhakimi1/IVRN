@@ -46,13 +46,13 @@ describe("clinical evaluation switched off", () => {
   });
 
   it("the proxy answers 404 for the held-back APIs and lets everything else through", async () => {
-    const api = proxy(new NextRequest("https://vetrehabiran.org/api/v1/episodes/abc/goals", { method: "POST" }));
+    const api = proxy(new NextRequest("https://app.vetrehabiran.org/api/v1/episodes/abc/goals", { method: "POST" }));
     expect(api.status).toBe(404);
     expect(await api.json()).toMatchObject({ error: { code: "FEATURE_NOT_AVAILABLE" } });
-    const other = proxy(new NextRequest("https://vetrehabiran.org/api/v1/episodes/abc/sessions"));
+    const other = proxy(new NextRequest("https://app.vetrehabiran.org/api/v1/episodes/abc/sessions"));
     expect(other.headers.get("x-middleware-next")).toBe("1");
 
     process.env.FEATURE_CLINICAL_EVALUATION = "on";
-    expect(proxy(new NextRequest("https://vetrehabiran.org/api/v1/goals")).headers.get("x-middleware-next")).toBe("1");
+    expect(proxy(new NextRequest("https://app.vetrehabiran.org/api/v1/goals")).headers.get("x-middleware-next")).toBe("1");
   });
 });

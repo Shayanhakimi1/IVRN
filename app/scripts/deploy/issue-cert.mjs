@@ -1,5 +1,5 @@
 /**
- * Issues (or renews) the Let's Encrypt certificate for vetrehabiran.org from the dev machine.
+ * Issues (or renews) the Let's Encrypt certificate for app.vetrehabiran.org from the dev machine.
  * The server's datacenter cannot reach Let's Encrypt, so the ACME client runs here: it writes the
  * HTTP-01 challenge files to the server over SSH (nginx serves /var/www/acme-webphysio), then
  * installs the certificate at /etc/ssl/webphysio and reloads nginx after `nginx -t`.
@@ -20,7 +20,7 @@ const acme = require("acme-client");
 // Server address and certificate e-mail stay outside the repository.
 const DEPLOY = JSON.parse(readFileSync(process.env.DEPLOY_CONFIG ?? "D:/devtools/secrets/deploy.json", "utf8"));
 const HOST = DEPLOY.host;
-const DOMAINS = ["vetrehabiran.org", "www.vetrehabiran.org"];
+const DOMAINS = ["app.vetrehabiran.org"];
 const EMAIL = DEPLOY.acmeEmail;
 const WEBROOT = "/var/www/acme-webphysio/.well-known/acme-challenge";
 const ACCOUNT_KEY = "D:/devtools/secrets/acme-account.key";
